@@ -197,10 +197,11 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
   /** Lo que hace el jugador en turno antes de confirmar: dados guardados y vaso en la mano. */
   function emitLive(room, { keep, shaking }, from = io) {
     const { game } = room
-    from.to(room.code).emit('player:live', {
+    room.live = {
       playerId: game.players[game.turn].id, rollId: game.rollId,
       keep: Array.from({ length: 5 }, (_, i) => Boolean(keep?.[i])), shaking: Boolean(shaking),
-    })
+    }
+    from.to(room.code).emit('player:live', room.live)
   }
 
   function commit(room, game) {
@@ -318,6 +319,8 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
       }
       attach(room, socket, id)
       reply({ ok: true, playerId: id, ...publicState(room) })
+      // Quien recarga vuelve a ver lo que está haciendo el jugador en turno.
+      if (room.live) socket.emit('player:live', room.live)
       broadcast(room)
       schedule(room)
     })

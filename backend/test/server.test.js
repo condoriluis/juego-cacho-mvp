@@ -223,6 +223,10 @@ test('en vivo: el rival ve el vaso y los dados guardados; fuera de turno no se t
     ['b', 'player:live', { playerId: aId, rollId, keep: [true, false, true, false, false], shaking: true }],
     ['b', 'player:move', { x: 90, y: -45 }],
   ])
+  const again = await b.ask('room:join', { code: b.state.code, name: 'Beto', token: tok('b') })
+  assert.equal(again.ok, true)
+  await sleep(20)
+  assert.deepEqual(seen[2][2].keep, [true, false, true, false, false]) // al volver a entrar
   for (let i = 0; i < 300; i++) a.emit('player:move', { x: i % 9, y: 0 })
   await sleep(60)
   assert.ok(seen.length < 130, 'tope de mensajes: ' + seen.length)

@@ -5,6 +5,7 @@ import { BookOpen, LogOut, Volume2, VolumeX } from 'lucide-react'
 import { boxPoints, BOXES, canErase, canPass, canScore, firstTry, mustFlip, type Action, type Box, type Game } from '@/lib/engine'
 import { BOX_LABEL } from '@/lib/labels'
 import { beep, isMuted, play, setMuted, vibrate } from '@/lib/sound'
+import { getKeep, saveKeep } from '@/lib/session'
 import { sidesOf } from '@/lib/sides'
 import { cn } from '@/lib/utils'
 import { EMOJIS, EmojiPicker } from '@/components/ui/emoji-picker'
@@ -46,8 +47,9 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
   const { pairs } = game.options
   const mate = pairs ? game.players[game.turn ^ 1] : null
 
+  const rollKey = [title, game.rollId, game.turn, ...game.dice].join()
   const [reserve, setReserve] = useState(false)
-  const [keep, setKeep] = useState<boolean[]>(NONE)
+  const [keep, setKeep] = useState<boolean[]>(() => (myTurn && game.throws === 1 && getKeep(rollKey)) || NONE)
   const [shaking, setShaking] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [settled, setSettled] = useState(game.rollId)
@@ -78,7 +80,14 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
     seenLast.current = last
   }, [game])
 
-  useEffect(() => { setKeep(NONE); setViewId(null); setReserve(false) }, [game.turn, game.status])
+  const seenTurn = useRef(`${game.turn}:${game.status}`)
+  useEffect(() => {
+    const turn = `${game.turn}:${game.status}`
+    if (seenTurn.current === turn) return // al recargar se conservan los dados guardados
+    seenTurn.current = turn
+    setKeep(NONE); setViewId(null); setReserve(false)
+  }, [game.turn, game.status])
+  useEffect(() => { if (myTurn && game.throws === 1) saveKeep(rollKey, keep) }, [myTurn, game.throws, rollKey, keep])
 
   useEffect(() => {
     if (game.status !== 'ended') return setShowResult(false)

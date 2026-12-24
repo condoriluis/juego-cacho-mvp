@@ -20,6 +20,15 @@ export const getSeat = (code: string) => {
 }
 export const clearSeat = () => { write(localStorage, 'cacho:seat', ''); write(localStorage, 'cacho:sala', '') }
 
+/** Dados marcados para guardar en el tiro actual: se recuperan si se recarga la página. */
+export const saveKeep = (roll: string, keep: boolean[]) => write(sessionStorage, 'cacho:guardados', JSON.stringify({ roll, keep }))
+export function getKeep(roll: string): boolean[] | null {
+  try {
+    const s = JSON.parse(read(sessionStorage, 'cacho:guardados') || 'null')
+    return s?.roll === roll && s.keep.length === 5 ? s.keep.map(Boolean) : null
+  } catch { return null }
+}
+
 /** Copia firmada de la partida en línea: con ella la sala vuelve si el servidor se reinicia. */
 export const saveRoom = (state: object) => write(localStorage, 'cacho:sala', JSON.stringify(state))
 export function getRoomCopy(code: string): object | undefined {
