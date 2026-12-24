@@ -214,6 +214,10 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
             })}
           </div>
 
+          {!playing && !showResult && (
+            <button className='btn absolute top-1/2 left-1/2 z-10 -translate-x-1/2' onClick={() => setShowResult(true)}>Ver resultado</button>
+          )}
+
           <Cup enabled={canThrow} waiting={waiting} rollId={game.rollId} onShake={setShaking} onThrow={throwDice} />
 
           <div className='pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1'>
@@ -259,7 +263,7 @@ function PairActions({ game, mate, reserve, onReserve, act }: { game: Game; mate
     <div className='bg-paper-2 mb-2 grid grid-cols-2 gap-1 rounded-xl p-1' role='group' aria-label='Qué hacer con la jugada'>
       {[false, true].map((v) => (
         <button key={String(v)} aria-pressed={reserve === v} onClick={() => onReserve(v)}
-          className={cn('min-h-10 rounded-lg text-sm font-bold', reserve === v ? 'bg-paper shadow' : 'text-ink-2')}>{v ? `Dejar sobre a ${mate}` : 'Anotar ya'}</button>
+          className={cn('min-h-10 min-w-0 rounded-lg px-1 text-sm leading-tight font-bold break-words', reserve === v ? 'bg-paper shadow' : 'text-ink-2')}>{v ? `Dejar sobre a ${mate}` : 'Anotar ya'}</button>
       ))}
     </div>
   )

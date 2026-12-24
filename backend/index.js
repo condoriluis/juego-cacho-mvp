@@ -136,8 +136,14 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
     if (seat && !seat.left && !seat.autopilot) delay = seat.absent ? T.restoreGrace : T.turnGrace
     room.turnTimer = setTimeout(() => {
       if (seat) seat.autopilot = true
-      const r = E.apply(room.game, E.botAction(room.game), randomDie)
-      if (r.ok) commit(room, r.game)
+      try {
+        const r = E.apply(room.game, E.botAction(room.game), randomDie)
+        if (r.ok) commit(room, r.game)
+        else console.error('Jugada automática rechazada', room.code, r.error)
+      } catch (err) {
+        // Un fallo en una sala no debe tumbar a las demás.
+        console.error('Jugada automática', room.code, err)
+      }
     }, delay)
   }
 
