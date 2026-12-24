@@ -12,7 +12,7 @@ import { unlockAudio } from '@/lib/sound'
 import { cn } from '@/lib/utils'
 import { ThemeSwitch } from '@/components/ui/theme-switch'
 import { RulesDialog } from './components/Dialogs'
-import { RuleOptions } from './components/Lobby'
+import { PairsSwitch, RuleOptions } from './components/Lobby'
 
 type Mode = 'bots' | 'local' | 'online'
 const MODES: [Mode, string][] = [['bots', 'Contra bots'], ['local', 'Mismo celular'], ['online', 'En línea']]
@@ -25,7 +25,7 @@ export default function Home() {
   const [bots, setBots] = useState(1)
   const [level, setLevel] = useState(2)
   const [names, setNames] = useState(['', ''])
-  const [options, setOptions] = useState({ dormida: true, alalay: true })
+  const [options, setOptions] = useState({ dormida: true, alalay: true, pairs: false })
   const [code, setCode] = useState('')
   const [creating, setCreating] = useState(false)
   const [saved, setSaved] = useState<{ local?: E.Game; room?: string }>({})
@@ -49,11 +49,19 @@ export default function Home() {
     return false
   }
 
+  const { pairs } = options
+  // Por parejas: 4 o 6 en la mesa. Contra bots, tu compañero también es un bot.
+  const setPairs = (on: boolean) => {
+    setOptions((p) => ({ ...p, pairs: on }))
+    if (on) setNames((p) => (p.length === 6 ? p : Array.from({ length: 4 }, (_, i) => p[i] ?? '')))
+  }
+  const rivals = pairs ? (bots > 3 ? 2 : 1) : bots
+
   const startLocal = () => {
     let players: E.Player[]
     if (mode === 'bots') {
       if (!needName()) return
-      players = [E.newPlayer({ id: 'me', name: name.trim() }), ...BOT_NAMES.slice(0, bots).map((n, i) => E.newPlayer({ id: 'bot' + i, name: n, isBot: true, level }))]
+      players = [E.newPlayer({ id: 'me', name: name.trim() }), ...BOT_NAMES.slice(0, pairs ? rivals * 2 + 1 : bots).map((n, i) => E.newPlayer({ id: 'bot' + i, name: n, isBot: true, level }))]
     } else {
       players = names.map((n, i) => E.newPlayer({ id: 'p' + i, name: n.trim() || `Jugador ${i + 1}` }))
     }
@@ -94,7 +102,7 @@ export default function Home() {
 
         {(saved.local || saved.room) && (
           <div className='mb-4 grid gap-2'>
-            {saved.local && <button className='btn' onClick={() => router.push('/local')}><RotateCcw size={18} /> Continuar partida (ronda {saved.local.round} de {saved.local.maxRounds})</button>}
+            {saved.local && <button className='btn' onClick={() => router.push('/local')}><RotateCcw size={18} /> Continuar partida ({saved.local.options.pairs ? 'parejas, ' : ''}ronda {saved.local.round})</button>}
             {saved.room && <button className='btn' onClick={() => router.push('/room/' + saved.room)}><RotateCcw size={18} /> Volver a la sala {saved.room}</button>}
           </div>
         )}
@@ -117,7 +125,10 @@ export default function Home() {
 
             {mode === 'bots' && (
               <>
-                <Stepper label='Rivales' value={bots} min={1} max={5} onChange={setBots} />
+                <PairsSwitch pairs={pairs} onChange={setPairs} />
+                {pairs
+                  ? <Stepper label='Parejas rivales' value={rivals} min={1} max={2} onChange={(n) => setBots(n === 2 ? 5 : 3)} />
+                  : <Stepper label='Rivales' value={bots} min={1} max={5} onChange={setBots} />}
                 <div>
                   <p className='mb-1 text-sm font-semibold'>Dificultad</p>
                   <div className='grid grid-cols-3 gap-2'>
@@ -129,11 +140,15 @@ export default function Home() {
 
             {mode === 'local' && (
               <>
-                <Stepper label='Jugadores' value={names.length} min={2} max={E.MAX_PLAYERS} onChange={(n) => setNames((p) => Array.from({ length: n }, (_, i) => p[i] ?? ''))} />
+                <PairsSwitch pairs={pairs} onChange={setPairs} />
+                <Stepper label='Jugadores' value={names.length} min={pairs ? 4 : 2} max={E.MAX_PLAYERS} step={pairs ? 2 : 1} onChange={(n) => setNames((p) => Array.from({ length: n }, (_, i) => p[i] ?? ''))} />
                 <div className='grid gap-2'>
                   {names.map((n, i) => (
-                    <input key={i} className='field' aria-label={`Nombre del jugador ${i + 1}`} placeholder={`Jugador ${i + 1}`} maxLength={20} value={n}
+                    <React.Fragment key={i}>
+                    {pairs && i % 2 === 0 && <p className='text-accent text-xs font-bold'>Pareja {i / 2 + 1}</p>}
+                    <input className='field' aria-label={`Nombre del jugador ${i + 1}`} placeholder={`Jugador ${i + 1}`} maxLength={20} value={n}
                       onChange={(e) => setNames((p) => p.map((v, j) => (j === i ? e.target.value : v)))} />
+                    </React.Fragment>
                   ))}
                 </div>
               </>
@@ -163,14 +178,14 @@ export default function Home() {
   )
 }
 
-function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
+function Stepper({ label, value, min, max, step = 1, onChange }: { label: string; value: number; min: number; max: number; step?: number; onChange: (n: number) => void }) {
   return (
     <div className='flex items-center justify-between'>
       <span className='text-sm font-semibold'>{label}</span>
       <div className='flex items-center gap-2'>
-        <button className='btn !px-3' aria-label={`Menos ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(value - 1)}><Minus size={18} /></button>
+        <button className='btn !px-3' aria-label={`Menos ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(value - step)}><Minus size={18} /></button>
         <span className='w-8 text-center text-xl font-extrabold tabular-nums' aria-live='polite'>{value}</span>
-        <button className='btn !px-3' aria-label={`Más ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(value + 1)}><Plus size={18} /></button>
+        <button className='btn !px-3' aria-label={`Más ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(value + step)}><Plus size={18} /></button>
       </div>
     </div>
   )

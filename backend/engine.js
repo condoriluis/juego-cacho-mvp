@@ -40,15 +40,18 @@ function newPlayer({ id, name, isBot = false, level = 2 }) {
 
 function newGame(players = [], options = {}) {
   return {
-    v: 4,
+    v: 5,
     status: 'lobby',
-    options: { dormida: true, alalay: true, ...options },
+    options: { dormida: true, alalay: true, pairs: false, ...options },
     players,
     turn: 0,
     round: 1,
     maxRounds: BOXES.length,
     ...freshTurn(),
     rollId: 0,
+    sobre: null,
+    noted: false,
+    series: null,
     last: null,
     result: null,
   }
@@ -59,11 +62,28 @@ function freshTurn() {
   return { dice: [1, 2, 3, 4, 5], throws: 0, rolled: [true, true, true, true, true], flips: [] }
 }
 
+/**
+ * Por parejas: compañeros contiguos en la lista (0-1, 2-3, 4-5) y una taquilla por
+ * pareja, que se guarda igual en ambos jugadores. En individual cada uno es su equipo.
+ */
+const sizeOf = (game) => (game.options.pairs ? 2 : 1)
+const PAIRS_ERROR = 'Por parejas se juega con 4 o 6 jugadores'
+const validCount = (game, n) => (game.options.pairs ? n === 4 || n === 6 : n >= 2)
+
 function start(game) {
+  const size = sizeOf(game)
+  const key = game.players.map((p) => p.id).join()
+  const { series } = game
   return {
     ...game,
+    // Campeonato por parejas: al mejor de tres. La revancha continúa la serie abierta.
+    series: size === 1 ? null
+      : series && series.key === key && series.champion === null ? series
+        : { key, wins: Array(game.players.length / 2).fill(0), champion: null },
+    sobre: null,
+    noted: false,
     status: 'playing',
-    players: game.players.map((p) => ({ ...p, card: {}, score: 0 })),
+    players: game.players.map((p, i) => ({ ...p, team: Math.floor(i / size), card: {}, score: 0 })),
     turn: 0,
     round: 1,
     ...freshTurn(),
@@ -98,7 +118,7 @@ function roll(game, keep, randomDie) {
   const dormida = g.options.dormida && g.throws === 1 && allEqual(g.dice)
   if (!dormida) return { ok: true, game: g }
   // Dormida: cinco iguales al primer tiro ganan la partida en el acto.
-  return { ok: true, game: finish(g, [g.players[g.turn].id], 'dormida') }
+  return { ok: true, game: finish(g, [g.players[g.turn].team], 'dormida') }
 }
 
 /** Voltea un dado a su cara opuesta; volver a tocarlo lo deshace. */
@@ -119,15 +139,22 @@ function flip(game, i) {
 }
 
 function withScore(game, box, pts, mano) {
-  return game.players.map((p, i) => {
-    if (i !== game.turn) return p
+  const { team } = game.players[game.turn]
+  return game.players.map((p) => {
+    if (p.team !== team) return p
     const card = { ...p.card, [box]: { pts, mano } }
     return { ...p, card, score: total(card) }
   })
 }
 
-function finish(game, winners, reason) {
-  return { ...game, status: 'ended', result: { winners, reason } }
+function finish(game, teams, reason) {
+  let { series } = game
+  if (series && teams.length === 1) {
+    const wins = series.wins.map((w, t) => w + (t === teams[0] ? 1 : 0))
+    series = { ...series, wins, champion: wins[teams[0]] === 2 ? teams[0] : null }
+  }
+  const winners = game.players.filter((p) => teams.includes(p.team)).map((p) => p.id)
+  return { ...game, series, status: 'ended', result: { winners, reason } }
 }
 
 /**
@@ -143,8 +170,14 @@ function alalay(card) {
 }
 
 const openBoxes = (game) => BOXES.filter((b) => !game.players[game.turn].card[b])
-/** Solo se puede tachar tras el segundo tiro y si ninguna casilla libre suma puntos. */
-const canErase = (g) => canScore(g) && g.throws === 2 && openBoxes(g).every((b) => !boxPoints(g.dice, b, false))
+/** Tras el segundo tiro y los volteos, ninguna casilla libre suma puntos. */
+const nothingFits = (g) => canScore(g) && g.throws === 2 && openBoxes(g).every((b) => !boxPoints(g.dice, b, false))
+/** Primer intento de la pareja: aún falta el del compañero. */
+const firstTry = (g) => Boolean(g.options.pairs) && g.turn % 2 === 0
+/** Tachar: solo si nada sirve y, por parejas, solo si el turno terminaría sin anotar. */
+const canErase = (g) => nothingFits(g) && !firstTry(g) && !g.sobre && !g.noted
+/** Pasar sin anotar: el primero si nada le sirve; el segundo si la pareja ya anotó. */
+const canPass = (g) => g.status === 'playing' && Boolean(g.options.pairs) && (firstTry(g) ? nothingFits(g) : g.noted && g.throws > 0)
 
 /** Anota en una casilla; si ninguna sirve, la tacha con 0. */
 function score(game, box) {
@@ -159,17 +192,58 @@ function score(game, box) {
   const pts = boxPoints(game.dice, box, mano)
   if (!pts && !canErase(game)) return fail('Solo puedes tachar cuando ninguna casilla te sirve')
   const players = withScore(game, box, pts, mano && pts > 0)
-  const last = { playerId: player.id, box, pts, mano: mano && pts > 0 }
-  const g = { ...game, players, last }
+  const last = { type: 'score', playerId: player.id, box, pts, mano: mano && pts > 0 }
+  return { ok: true, game: afterScore({ ...game, players, last }) }
+}
 
-  const won = g.options.alalay && alalay(players[g.turn].card)
-  if (won) return { ok: true, game: finish(g, [player.id], won) }
-  if (players.every((p) => BOXES.every((b) => p.card[b]))) {
-    const best = Math.max(...players.map((p) => p.score))
-    return { ok: true, game: finish(g, players.filter((p) => p.score === best).map((p) => p.id), 'puntos') }
+function afterScore(g) {
+
+  const won = g.options.alalay && alalay(g.players[g.turn].card)
+  if (won) return finish(g, [g.players[g.turn].team], won)
+  return nextTurn({ ...g, noted: true, sobre: null })
+}
+
+/** Pasa al compañero o al siguiente equipo con casillas libres; si no queda ninguno, termina. */
+function nextTurn(g) {
+  const size = sizeOf(g)
+  const hasOpen = (team) => BOXES.some((b) => !g.players[team * size].card[b])
+  const { team } = g.players[g.turn]
+  if (firstTry(g) && hasOpen(team)) return { ...g, turn: g.turn + 1, ...freshTurn() }
+  const teams = g.players.length / size
+  for (let k = 1; k <= teams; k++) {
+    const next = (team + k) % teams
+    if (hasOpen(next)) {
+      return { ...g, turn: next * size, round: g.round + (team + k >= teams ? 1 : 0), sobre: null, noted: false, ...freshTurn() }
+    }
   }
-  const turn = (g.turn + 1) % players.length
-  return { ok: true, game: { ...g, turn, round: g.round + (turn === 0 ? 1 : 0), ...freshTurn() } }
+  const best = Math.max(...g.players.map((p) => p.score))
+  return finish(g, [...new Set(g.players.filter((p) => p.score === best).map((p) => p.team))], 'puntos')
+}
+
+/** Deja la jugada "sobre": queda reservada mientras juega el compañero. */
+function sobre(game, box) {
+  if (!canScore(game) || !firstTry(game)) return fail('Solo el primero de la pareja puede dejar una jugada sobre')
+  const player = game.players[game.turn]
+  if (!BOXES.includes(box) || player.card[box]) return fail('Casilla no disponible')
+  const mano = isMano(game)
+  const pts = boxPoints(game.dice, box, mano)
+  if (!pts) return fail('Esa casilla no suma puntos')
+  const saved = { box, pts, mano }
+  return { ok: true, game: nextTurn({ ...game, sobre: saved, last: { type: 'sobre', playerId: player.id, ...saved } }) }
+}
+
+/** El segundo de la pareja anota la jugada que su compañero dejó "sobre". */
+function useSobre(game) {
+  if (game.status !== 'playing' || !game.sobre) return fail('No hay ninguna jugada sobre')
+  if (game.throws === 0) return fail('Primero lanza los dados')
+  const { box, pts, mano } = game.sobre
+  const last = { type: 'score', playerId: game.players[game.turn].id, box, pts, mano }
+  return { ok: true, game: afterScore({ ...game, players: withScore(game, box, pts, mano), last }) }
+}
+
+function pass(game) {
+  if (!canPass(game)) return fail('Ahora no puedes pasar')
+  return { ok: true, game: nextTurn({ ...game, last: { type: 'pass', playerId: game.players[game.turn].id } }) }
 }
 
 // ---------------------------------------------------------------- Bots
@@ -258,7 +332,20 @@ function bestKeep(dice, card, smart) {
   return best
 }
 
-/** Siguiente acción de un bot: {type:'roll',keep} | {type:'flip',i} | {type:'score',box}. */
+/** Con la mano ya decidida: anotar o, por parejas, dejar sobre, usar lo reservado o pasar. */
+function settle(game, { box, pts }) {
+  const gain = pts - PAR[box]
+  const { sobre: saved } = game
+  if (firstTry(game)) {
+    if (!pts) return { type: 'pass' }
+    return { type: gain >= 0 ? 'score' : 'sobre', box }
+  }
+  if (saved) return pts && gain > saved.pts - PAR[saved.box] ? { type: 'score', box } : { type: 'use' }
+  if (game.noted) return pts && gain >= 0 ? { type: 'score', box } : { type: 'pass' }
+  return { type: 'score', box }
+}
+
+/** Siguiente acción de un bot. */
 function botAction(game) {
   const { card, level = 2 } = game.players[game.turn]
   const smart = level >= 3
@@ -267,13 +354,14 @@ function botAction(game) {
     const now = bestBox(game.dice, card, true, smart)
     if (level === 1) {
       // Principiante: guarda el número que más se repite y prueba suerte.
-      if (now.pts >= 25) return { type: 'score', box: now.box }
+      if (now.pts >= 25) return settle(game, now)
+      if (allEqual(game.dice)) return now.pts ? settle(game, now) : { type: 'roll', keep: [] }
       const count = (v) => game.dice.filter((d) => d === v).length
       const top = [...game.dice].sort((a, b) => count(b) - count(a) || b - a)[0]
       return { type: 'roll', keep: game.dice.map((d) => d === top) }
     }
     const again = bestKeep(game.dice, card, smart)
-    return now.pts > 0 && now.value >= again.value ? { type: 'score', box: now.box } : { type: 'roll', keep: again.keep }
+    return now.pts > 0 && now.value >= again.value ? settle(game, now) : { type: 'roll', keep: again.keep }
   }
   if (game.flips.length) {
     // Tras el primer volteo: ¿compensa voltear otro?
@@ -287,10 +375,10 @@ function botAction(game) {
       }
       if (best.value > now.value) return { type: 'flip', i: best.i }
     }
-    return { type: 'score', box: now.box }
+    return settle(game, now)
   }
   const plan = bestFinish(game.dice, card, smart)
-  return plan.flips.length ? { type: 'flip', i: plan.flips[0] } : { type: 'score', box: plan.box }
+  return plan.flips.length ? { type: 'flip', i: plan.flips[0] } : settle(game, plan)
 }
 
 function apply(game, action, randomDie) {
@@ -298,11 +386,14 @@ function apply(game, action, randomDie) {
   if (action.type === 'roll') return roll(game, action.keep, randomDie)
   if (action.type === 'flip') return flip(game, action.i)
   if (action.type === 'score') return score(game, action.box)
+  if (action.type === 'sobre') return sobre(game, action.box)
+  if (action.type === 'use') return useSobre(game)
+  if (action.type === 'pass') return pass(game)
   return fail('Acción inválida')
 }
 
 module.exports = {
   NUMBERS, GAMES, BOXES, MAX_PLAYERS,
   opposite, boxPoints, newPlayer, newGame, start,
-  roll, flip, score, apply, mustFlip, isMano, canScore, canErase, botAction,
+  roll, flip, score, apply, mustFlip, isMano, canScore, canErase, canPass, firstTry, validCount, PAIRS_ERROR, botAction,
 }

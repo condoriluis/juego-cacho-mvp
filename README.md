@@ -26,6 +26,12 @@ El modo contra bots y el de un solo celular corren en el navegador y no usan el 
 
 No existe un reglamento único: cambia según la ciudad y el torneo. Referencias: [Wikipedia](https://es.wikipedia.org/wiki/Cacho_Alalay), [Reglamento de Cacho](https://es.scribd.com/document/516238873/Reglamento-de-Cacho).
 
+### Por parejas
+
+- 4 o 6 jugadores, una taquilla por pareja y dos intentos por turno, uno por compañero.
+- El primero anota o deja su jugada **sobre**. Si la dejó sobre, el segundo anota esa o la suya; si ya anotó, el segundo puede anotar otra o pasar.
+- Solo se tacha si ninguno de los dos logra anotar. Serie al mejor de tres partidos.
+
 ## Desarrollo
 
 Requiere Node 20.9 o superior. En dos terminales:

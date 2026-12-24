@@ -1,8 +1,9 @@
 'use client'
 
 import React, { memo, useEffect, useState } from 'react'
-import { boxPoints, canErase, canScore, isMano, type Box, type Game, type Player } from '@/lib/engine'
+import { boxPoints, canErase, canScore, isMano, type Box, type Game } from '@/lib/engine'
 import { BOX_LABEL, GRID } from '@/lib/labels'
+import type { Side } from '@/lib/sides'
 import { cn } from '@/lib/utils'
 import { Pip } from './Die'
 
@@ -11,12 +12,13 @@ const NUMBER_OF: Partial<Record<Box, number>> = { balas: 1, tontos: 2, tricas: 3
 // Lo que vale cada casilla vacía, como en la hoja de cacho.
 const WORTH: Partial<Record<Box, string>> = { escalera: '20 · mano 25', full: '30 · mano 35', poker: '40 · mano 45', grande: '50 puntos' }
 
-type Props = { player: Player; game: Game; /** El jugador puede anotar ahora mismo. */ active: boolean; onScore: (box: Box) => void }
+type Props = { player: Side; game: Game; /** El jugador puede anotar ahora mismo. */ active: boolean; onScore: (box: Box) => void }
 
 /** Taquilla: el # del tres en raya con las grandes debajo. */
 export function Taquilla({ player, game, active, onScore }: Props) {
   const [armed, setArmed] = useState<Box | null>(null)
   const open = active && canScore(game)
+  const sobre = game.players[game.turn].team === player.team ? game.sobre : null
   const erase = open && canErase(game)
   const mano = isMano(game)
   const points = (box: Box) => boxPoints(game.dice, box, mano)
@@ -32,9 +34,11 @@ export function Taquilla({ player, game, active, onScore }: Props) {
     const press = () => (pts > 0 || armed === box ? onScore(box) : setArmed(box))
     const n = NUMBER_OF[box]
     const name = <span className='cell-name'>{n && <Pip value={n} />}{BOX_LABEL[box]}</span>
-    const fresh = game.last?.playerId === player.id && game.last.box === box
+    const saved = sobre?.box === box ? sobre : null
+    const fresh = game.last?.type === 'score' && game.last.box === box && player.members.some((p) => p.id === game.last!.playerId)
     return (
-      <div key={box} className={cn('cell', className)}>
+      <div key={box} className={cn('cell', className, saved && 'saved')}>
+        {saved && <span className='saved-tag'>Sobre {saved.pts}</span>}
         {mark ? (
           <div className={cn('cell-in', fresh && 'fresh')}>
             {name}
@@ -79,7 +83,7 @@ export function Taquilla({ player, game, active, onScore }: Props) {
 }
 
 /** Resumen de la taquilla de un rival. */
-export const MiniTaquilla = memo(function MiniTaquilla({ player }: { player: Player }) {
+export const MiniTaquilla = memo(function MiniTaquilla({ player }: { player: Pick<Side, 'card'> }) {
   return (
     <span className='mini' aria-hidden>
       {[...GRID, 'grande' as const].map((box, i) => {

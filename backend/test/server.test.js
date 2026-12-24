@@ -29,7 +29,7 @@ test('dos humanos: turnos, permisos y secretos', async (t) => {
   const a = client(), b = client()
   const c = await a.ask('room:create', { name: ' Ana ', token: tok('a') })
   assert.equal(c.ok, true)
-  assert.equal(c.v, 4)
+  assert.equal(c.v, 5)
   const j = await b.ask('room:join', { code: c.code.toLowerCase(), name: 'Ana', token: tok('b') })
   assert.equal(j.ok, true)
   assert.deepEqual(j.game.players.map((p) => p.name), ['Ana', 'Ana 2'])
@@ -109,4 +109,32 @@ test('en la sala de espera se tolera una recarga y se traspasa el anfitrión', a
   await a2.ask('room:leave', {})
   const st = await b.until((s) => s.game.players.length === 1)
   assert.equal(st.hostId, j.playerId)
+})
+
+test('parejas en línea: orden, cantidad y vuelta a la sala de espera', async (t) => {
+  const { client } = await setup(t)
+  const a = client(), b = client()
+  const { code, playerId } = await a.ask('room:create', { name: 'Ana', token: tok('a') })
+  const j = await b.ask('room:join', { code, name: 'Beto', token: tok('b') })
+  await a.ask('room:options', { pairs: true })
+  assert.match((await a.ask('game:start', {})).error, /4 o 6/)
+  await a.ask('bot:add', { level: 1 }); await a.ask('bot:add', { level: 1 })
+  assert.equal((await b.ask('room:up', { id: j.playerId })).ok, false)
+  assert.equal((await a.ask('room:up', { id: j.playerId })).ok, true)
+  assert.equal((await a.ask('game:start', {})).ok, true)
+  const st = await a.until((s) => s.game.status === 'playing')
+  assert.deepEqual(st.game.players.slice(0, 2).map((p) => [p.id, p.team]), [[j.playerId, 0], [playerId, 0]])
+  assert.equal((await a.ask('room:lobby', {})).ok, false)
+  const { botAction } = require('../engine')
+  const drive = async (c, id) => {
+    for (;;) {
+      const s = await c.until((x) => x.game.status === 'ended' || x.game.players[x.game.turn].id === id)
+      if (s.game.status === 'ended') return
+      const r = await c.ask('game:action', botAction(s.game))
+      assert.equal(r.ok, true, r.error)
+    }
+  }
+  await Promise.all([drive(a, playerId), drive(b, j.playerId)])
+  assert.equal((await a.ask('room:lobby', {})).ok, true)
+  await b.until((s) => s.game.status === 'lobby')
 })

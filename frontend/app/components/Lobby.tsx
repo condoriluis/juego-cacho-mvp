@@ -1,17 +1,18 @@
 'use client'
 
 import React from 'react'
-import { Bot, Copy, Crown, LogOut, Play, Share2, X } from 'lucide-react'
+import { ArrowUp, Bot, Copy, Crown, LogOut, Play, Share2, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { MAX_PLAYERS, type Game } from '@/lib/engine'
+import { MAX_PLAYERS, PAIRS_ERROR, validCount, type Game } from '@/lib/engine'
 import { LEVEL_LABEL } from '@/lib/labels'
+import { cn } from '@/lib/utils'
 
 type Props = { code: string; game: Game; hostId: string; meId: string; online: boolean; send: (event: string, payload?: object) => void; onExit: () => void }
 
 export function Lobby({ code, game, hostId, meId, online, send, onExit }: Props) {
   const host = hostId === meId
   const { players, options } = game
-  const enough = players.filter((p) => p.connected).length >= 2
+  const enough = validCount(game, players.filter((p) => p.connected).length)
 
   const copy = async (text: string, done: string) => {
     try { await navigator.clipboard.writeText(text); toast.success(done) } catch { toast.error('No se pudo copiar. Código: ' + code) }
@@ -43,14 +44,20 @@ export function Lobby({ code, game, hostId, meId, online, send, onExit }: Props)
         <section className='panel p-4'>
           <h2 className='mb-2 font-bold'>Jugadores ({players.length} de {MAX_PLAYERS})</h2>
           <ul className='divide-y'>
-            {players.map((p) => (
-              <li key={p.id} className='flex min-h-12 items-center justify-between gap-2'>
+            {players.map((p, i) => (
+              <li key={p.id}>
+                {options.pairs && i % 2 === 0 && <p className='text-accent pt-2 text-xs font-bold'>Pareja {i / 2 + 1}</p>}
+                <div className='flex min-h-12 items-center justify-between gap-2'>
                 <span className={`flex min-w-0 items-center gap-2 ${p.connected ? '' : 'opacity-50'}`}>
                   {p.isBot ? <Bot size={18} /> : p.id === hostId ? <Crown size={18} className='text-amber-600' /> : <span className='w-[18px]' />}
                   <span className='truncate font-semibold'>{p.name}</span>
                   <span className='text-ink-2 text-sm'>{p.id === meId ? 'Tú' : p.isBot ? LEVEL_LABEL[p.level!] : p.connected ? '' : 'Sin conexión'}</span>
                 </span>
+                <span className='flex flex-none'>
+                {host && options.pairs && i > 0 && <button className='icon-btn' aria-label={`Subir a ${p.name}`} onClick={() => send('room:up', { id: p.id })}><ArrowUp size={18} /></button>}
                 {host && p.isBot && <button className='icon-btn' aria-label={`Quitar a ${p.name}`} onClick={() => send('bot:remove', { id: p.id })}><X size={18} /></button>}
+                </span>
+                </div>
               </li>
             ))}
           </ul>
@@ -65,13 +72,16 @@ export function Lobby({ code, game, hostId, meId, online, send, onExit }: Props)
         </section>
 
         <section className='panel p-4'>
-          <h2 className='font-bold'>Reglas de la mesa</h2>
+          <h2 className='mb-2 font-bold'>Modalidad</h2>
+          <PairsSwitch pairs={options.pairs} disabled={!host} onChange={(pairs) => send('room:options', { pairs })} />
+          {options.pairs && <p className='text-ink-2 mt-2 text-sm'>Juegan juntos los que están en la misma pareja.{host ? ' Usa las flechas para cambiarlos.' : ''}</p>}
+          <h2 className='mt-4 font-bold'>Reglas de la mesa</h2>
           <RuleOptions options={options} disabled={!host} onChange={(o) => send('room:options', o)} />
         </section>
 
         {host ? (
           <button className='btn btn-primary !min-h-14 text-lg' disabled={!enough || !online} onClick={() => send('game:start')}>
-            <Play size={20} /> {enough ? 'Empezar partida' : 'Falta al menos un jugador'}
+            <Play size={20} /> {enough ? 'Empezar partida' : options.pairs ? PAIRS_ERROR : 'Falta al menos un jugador'}
           </button>
         ) : <p className='text-ink-2 text-center'>Esperando a que el anfitrión empiece la partida…</p>}
         {!online && <p className='text-accent text-center font-semibold'>Reconectando…</p>}
@@ -80,8 +90,19 @@ export function Lobby({ code, game, hostId, meId, online, send, onExit }: Props)
   )
 }
 
+export function PairsSwitch({ pairs, disabled, onChange }: { pairs: boolean; disabled?: boolean; onChange: (pairs: boolean) => void }) {
+  return (
+    <div className='grid grid-cols-2 gap-2' role='group' aria-label='Modalidad'>
+      {[false, true].map((v) => (
+        <button key={String(v)} type='button' aria-pressed={pairs === v} disabled={disabled} onClick={() => onChange(v)}
+          className={cn('btn !px-2', pairs === v && '!bg-ink !text-paper')}>{v ? 'Por parejas' : 'Individual'}</button>
+      ))}
+    </div>
+  )
+}
+
 export function RuleOptions({ options, disabled, onChange }: { options: Game['options']; disabled?: boolean; onChange: (o: Partial<Game['options']>) => void }) {
-  const row = (key: keyof Game['options'], name: string, text: string) => (
+  const row = (key: 'dormida' | 'alalay', name: string, text: string) => (
     <label className='flex min-h-12 items-center gap-3 py-1.5'>
       <input type='checkbox' className='size-5 flex-none accent-[var(--accent)]' checked={options[key]} disabled={disabled} onChange={(e) => onChange({ [key]: e.target.checked })} />
       <span className='leading-tight'><b className='font-semibold'>{name}</b><span className='text-ink-2 block text-sm'>{text}</span></span>

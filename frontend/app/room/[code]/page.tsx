@@ -53,7 +53,8 @@ export default function RoomPage() {
   return (
     <GameTable game={room.game} meId={playerId} title={`Sala ${code}`} online={online} act={act} reactions={reactions}
       onReact={(r) => send('player:reaction', { name: r })} onExit={exit}
-      onRematch={room.hostId === playerId ? () => send('game:start') : undefined} />
+      onRematch={room.hostId === playerId ? () => send('game:start') : undefined}
+      onLobby={room.hostId === playerId ? () => send('room:lobby') : undefined} />
   )
 }
 

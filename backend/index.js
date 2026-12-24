@@ -4,7 +4,7 @@ const crypto = require('crypto')
 const { Server } = require('socket.io')
 const E = require('./engine')
 
-const PROTOCOL = 4
+const PROTOCOL = 5
 const REACTIONS = ['risa', 'pensando', 'sorpresa', 'tristeza', 'llanto', 'enojo', 'like', 'aplausos', 'bendicion', 'enojado', 'celebrar', 'dados']
 const BOT_NAMES = ['Condorito', 'Doña Juana', 'Tata Lucho', 'La Imilla', 'El Chapaco', 'Camba Loco']
 
@@ -217,13 +217,14 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
       reply({ ok: true })
     })
 
-    on('room:options', ({ dormida, alalay }, reply) => {
+    on('room:options', ({ dormida, alalay, pairs }, reply) => {
       const room = myRoom()
       const error = hostInLobby(room)
       if (error) return error
       const options = { ...room.game.options }
       if (typeof dormida === 'boolean') options.dormida = dormida
       if (typeof alalay === 'boolean') options.alalay = alalay
+      if (typeof pairs === 'boolean') options.pairs = pairs
       room.game = { ...room.game, options }
       broadcast(room)
       reply({ ok: true })
@@ -258,13 +259,38 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
       reply({ ok: true })
     })
 
+    // El orden de la lista define los turnos y, por parejas, quién juega con quién.
+    on('room:up', ({ id }, reply) => {
+      const room = myRoom()
+      const error = hostInLobby(room)
+      if (error) return error
+      const players = [...room.game.players]
+      const i = players.findIndex((p) => p.id === id)
+      if (i < 1) return 'No se puede subir'
+      ;[players[i - 1], players[i]] = [players[i], players[i - 1]]
+      room.game = { ...room.game, players }
+      broadcast(room)
+      reply({ ok: true })
+    })
+
+    // Vuelve a la sala de espera para cambiar jugadores o modalidad.
+    on('room:lobby', (_, reply) => {
+      const room = myRoom()
+      const error = hostInLobby(room)
+      if (error) return error
+      for (const p of room.game.players) if (!p.connected) removePlayer(room, p.id)
+      room.game = { ...room.game, status: 'lobby', result: null, last: null }
+      broadcast(room)
+      reply({ ok: true })
+    })
+
     // También sirve de revancha cuando la partida terminó.
     on('game:start', (_, reply) => {
       const room = myRoom()
       const error = hostInLobby(room)
       if (error) return error
       const present = room.game.players.filter((p) => p.connected)
-      if (present.length < 2) return 'Se necesitan al menos 2 jugadores'
+      if (!E.validCount(room.game, present.length)) return room.game.options.pairs ? E.PAIRS_ERROR : 'Se necesitan al menos 2 jugadores'
       for (const p of room.game.players) if (!p.connected) removePlayer(room, p.id)
       commit(room, E.start(room.game))
       reply({ ok: true })

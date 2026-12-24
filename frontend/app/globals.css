@@ -157,6 +157,8 @@
 .cell-name { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); line-height: 1.1; }
 .cell-val { font-size: 27px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .cell-sub { font-size: 10.5px; font-weight: 600; color: var(--ink-2); line-height: 1; }
+.cell.saved .cell-in { box-shadow: inset 0 0 0 2.5px #e0a526; }
+.saved-tag { position: absolute; top: -7px; right: -2px; z-index: 1; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 800; background: var(--best-bg); color: var(--best-ink); }
 .cell-in.open { cursor: pointer; transition: background .15s, transform .1s; }
 .cell-in.open:hover { background: var(--paper-2); }
 .cell-in.open:active { transform: scale(.95); }
@@ -179,6 +181,7 @@
 /* ---------------------------------------------------------------- Jugadores */
 .players { display: flex; gap: 8px; overflow-x: auto; padding: 3px; scrollbar-width: none; }
 .pcard { flex: 1 0 158px; max-width: 260px; display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 7px 9px; border-radius: 14px; text-align: left; background: var(--paper); border: 1px solid var(--line); }
+.pcard.pair { flex-basis: 172px; max-width: 320px; }
 .pcard.on { box-shadow: 0 0 0 3px #f4b73b; }
 .pcard.seen { background: var(--paper-2); }
 .mini { display: grid; grid-template-columns: repeat(3, 23px); font-size: 11px; font-weight: 700; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; flex: none; }

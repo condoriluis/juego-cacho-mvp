@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { BookOpen, LogOut, Volume2, VolumeX } from 'lucide-react'
-import { boxPoints, BOXES, canErase, mustFlip, type Action, type Box, type Game } from '@/lib/engine'
+import { boxPoints, BOXES, canErase, canPass, canScore, firstTry, mustFlip, type Action, type Box, type Game } from '@/lib/engine'
 import { BOX_LABEL } from '@/lib/labels'
 import { isMuted, play, setMuted, vibrate } from '@/lib/sound'
+import { sidesOf } from '@/lib/sides'
 import { cn } from '@/lib/utils'
 import { EMOJIS, EmojiPicker } from '@/components/ui/emoji-picker'
 import { ThemeSwitch } from '@/components/ui/theme-switch'
@@ -28,13 +29,19 @@ type Props = {
   onReact?: (name: string) => void
   onExit: () => void
   onRematch?: () => void
+  onLobby?: () => void
 }
 
-export function GameTable({ game, meId, title, online = true, act, reactions = [], onReact, onExit, onRematch }: Props) {
+export function GameTable({ game, meId, title, online = true, act, reactions = [], onReact, onExit, onRematch, onLobby }: Props) {
   const current = game.players[game.turn]
   const playing = game.status === 'playing'
   const myTurn = playing && !current.isBot && (meId === null || current.id === meId)
 
+  const sides = sidesOf(game)
+  const { pairs } = game.options
+  const mate = pairs ? game.players[game.turn ^ 1] : null
+
+  const [reserve, setReserve] = useState(false)
   const [keep, setKeep] = useState<boolean[]>(NONE)
   const [shaking, setShaking] = useState(false)
   const [waiting, setWaiting] = useState(false)
@@ -62,11 +69,11 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
   const seenLast = useRef(game.last)
   useEffect(() => {
     const { last } = game
-    if (last && (last.playerId !== seenLast.current?.playerId || last.box !== seenLast.current?.box)) play('score')
+    if (last?.type === 'score' && JSON.stringify(last) !== JSON.stringify(seenLast.current)) play('score')
     seenLast.current = last
   }, [game])
 
-  useEffect(() => { setKeep(NONE); setViewId(null) }, [game.turn, game.status])
+  useEffect(() => { setKeep(NONE); setViewId(null); setReserve(false) }, [game.turn, game.status])
 
   useEffect(() => {
     if (game.status !== 'ended') return setShowResult(false)
@@ -90,7 +97,7 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
     else if (game.throws === 2) act({ type: 'flip', i })
   }, [myTurn, busy, waiting, game.throws, act])
 
-  const score = (box: Box) => { vibrate(20); act({ type: 'score', box }) }
+  const score = (box: Box) => { vibrate(20); act({ type: reserve && firstTry(game) ? 'sobre' : 'score', box }) }
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -105,9 +112,9 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
   // En pantallas chicas la tira se desplaza: el jugador en turno siempre a la vista.
   const strip = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const card = strip.current?.children[game.turn] as HTMLElement | undefined
+    const card = strip.current?.children[pairs ? game.turn >> 1 : game.turn] as HTMLElement | undefined
     if (card) strip.current!.scrollTo({ left: card.offsetLeft - 60, behavior: 'smooth' })
-  }, [game.turn])
+  }, [game.turn, pairs])
 
   const inCup = (i: number) => (playing && game.throws === 0) || ((shaking || waiting) && !keep[i])
   const flipsLeft = 2 - game.flips.length
@@ -124,6 +131,7 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
   else if (waiting || shaking) guide = 'Agitando…'
   else if (busy) guide = '…'
   else if (game.throws === 0) guide = meId === null ? `${current.name}, agita y suelta el vaso` : 'Tu turno: agita y suelta el vaso'
+  else if (canPass(game) && firstTry(game)) guide = flipsLeft ? 'Voltea otro dado o pasa' : `Nada sirve: le toca a ${mate!.name}`
   else if (game.throws === 1) guide = !scorable ? (kept === 5 ? 'Devuelve al menos un dado al vaso' : 'Guarda dados y lanza el resto') : kept === 5 ? 'Anota de mano en la taquilla' : kept ? `Lanza los otros ${5 - kept} o anota de mano` : 'Anota de mano o guarda dados'
   else if (mustFlip(game)) guide = 'Toca un dado para voltearlo'
   else if (game.flips.length === 0) guide = '¡Grande! Anótala'
@@ -132,8 +140,22 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
 
   const last = game.last
   const lastName = last && game.players.find((p) => p.id === last.playerId)?.name
-  const shown = game.players.find((p) => p.id === (viewId ?? meId ?? current.id)) ?? current
-  const boardActive = myTurn && !busy && !waiting && !shaking && shown.id === current.id
+  let news = ''
+  if (last && lastName) {
+    if (last.type === 'pass') news = `${lastName} pasó sin anotar`
+    else if (last.type === 'sobre') news = `${lastName} dejó sobre ${last.pts} en ${BOX_LABEL[last.box]}`
+    else news = last.pts ? `${lastName} anotó ${last.pts} en ${BOX_LABEL[last.box]}` : `${lastName} tachó ${BOX_LABEL[last.box]}`
+  }
+  const sideOf = (id: string) => sides.find((s) => s.members.some((p) => p.id === id))
+  const mine = sideOf(meId ?? current.id) ?? sides[0]
+  const shown = (viewId && sideOf(viewId)) || mine
+  const boardActive = myTurn && !busy && !waiting && !shaking && shown.team === current.team
+
+  const detail = (side: (typeof sides)[number]) => {
+    if (pairs) return `Partidos: ${game.series!.wins[side.team]}`
+    const p = side.members[0]
+    return p.id === meId ? 'Tú' : p.isBot ? 'Bot' : p.connected ? 'Jugador' : 'Sin conexión'
+  }
 
   return (
     <main>
@@ -141,7 +163,7 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
       <header className='mx-auto flex max-w-[1120px] items-center justify-between px-2 min-[900px]:px-5'>
         <div className='min-w-0 pl-1'>
           <p className='truncate font-extrabold'>{title}</p>
-          <p className='text-ink-2 -mt-0.5 text-sm'>Ronda {Math.min(game.round, game.maxRounds)} de {game.maxRounds}{online ? '' : ' · Reconectando…'}</p>
+          <p className='text-ink-2 -mt-0.5 text-sm'>{pairs ? `Partido ${game.series!.wins.reduce((a, b) => a + b, playing ? 1 : 0)} · Ronda ${game.round}` : `Ronda ${Math.min(game.round, game.maxRounds)} de ${game.maxRounds}`}{online ? '' : ' · Reconectando…'}</p>
         </div>
         <div className='flex'>
           <button className='icon-btn' aria-label='Ver las reglas' onClick={() => setRules(true)}><BookOpen size={20} /></button>
@@ -155,15 +177,19 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
 
       <div className='game'>
         <div className='players' ref={strip}>
-          {game.players.map((p) => (
-            <button key={p.id} className={cn('pcard', playing && p.id === current.id && 'on', shown.id === p.id && 'seen', !p.connected && 'opacity-60')}
-              aria-label={`Ver la taquilla de ${p.name}, ${p.score} puntos`} onClick={() => setViewId(p.id)}>
+          {sides.map((side) => (
+            <button key={side.id} className={cn('pcard', pairs && 'pair', playing && side.team === current.team && 'on', shown.team === side.team && 'seen')}
+              aria-label={`Ver la taquilla de ${side.name}, ${side.score} puntos`} onClick={() => setViewId(side.id)}>
               <span className='min-w-0'>
-                <span className='block truncate text-sm font-semibold'>{p.name}</span>
-                <span className='block text-2xl leading-none font-extrabold tabular-nums'>{p.score}</span>
-                <span className='text-ink-2 block text-[11px]'>{p.id === meId ? 'Tú' : p.isBot ? 'Bot' : p.connected ? 'Jugador' : 'Sin conexión'}</span>
+                {side.members.map((p) => (
+                  <span key={p.id} className={cn('block truncate text-sm font-semibold', !p.connected && 'opacity-50', pairs && 'leading-tight', pairs && playing && p.id === current.id && 'text-accent font-extrabold')}>
+                    {p.name}{pairs && p.id === meId ? ' (tú)' : ''}
+                  </span>
+                ))}
+                <span className='block text-2xl leading-none font-extrabold tabular-nums'>{side.score}</span>
+                <span className='text-ink-2 block text-[11px]'>{detail(side)}</span>
               </span>
-              <MiniTaquilla player={p} />
+              <MiniTaquilla player={side} />
             </button>
           ))}
         </div>
@@ -172,9 +198,7 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
           <div className='w-full text-center'>
             <p className={cn('truncate font-bold min-[900px]:text-xl', myTurn && 'text-[#ffe39a]')} aria-live='polite'>{guide}</p>
             <p className='min-h-5 text-sm opacity-80'>
-              {last && lastName && game.throws === 0
-                ? last.pts ? `${lastName} anotó ${last.pts} en ${BOX_LABEL[last.box]}` : `${lastName} tachó ${BOX_LABEL[last.box]}`
-                : playing && game.throws > 0 ? `Tiro ${game.throws} de 2` : ''}
+              {game.throws === 0 ? news : playing ? `${pairs ? `Intento ${firstTry(game) ? 1 : 2} de 2 · ` : ''}Tiro ${game.throws} de 2` : ''}
             </p>
           </div>
 
@@ -202,17 +226,41 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
 
         <section className='panel p-2.5' aria-label={`Taquilla de ${shown.name}`}>
           <div className='mb-1 flex min-h-8 items-center justify-between px-1.5'>
-            <h2 className='truncate font-bold'>{shown.id === meId ? 'Tu taquilla' : `Taquilla de ${shown.name}`}</h2>
-            {viewId && viewId !== (meId ?? current.id)
+            <h2 className='truncate font-bold'>{shown !== mine || meId === null ? `Taquilla de ${shown.name}` : pairs ? 'Taquilla de tu pareja' : 'Tu taquilla'}</h2>
+            {shown !== mine
               ? <button className='text-accent text-sm font-bold underline underline-offset-4' onClick={() => setViewId(null)}>Volver</button>
               : <span className='text-lg font-extrabold tabular-nums'>{shown.score}</span>}
           </div>
+          {pairs && boardActive && (
+            <PairActions game={game} mate={mate!.name} reserve={reserve} onReserve={setReserve} act={act} />
+          )}
           <Taquilla player={shown} game={game} active={boardActive} onScore={score} />
         </section>
       </div>
 
       {rules && <RulesDialog onClose={() => setRules(false)} />}
-      {showResult && game.result && <ResultDialog game={game} onRematch={onRematch} onExit={onExit} onClose={() => setShowResult(false)} />}
+      {showResult && game.result && <ResultDialog game={game} onRematch={onRematch} onLobby={onLobby} onExit={onExit} onClose={() => setShowResult(false)} />}
     </main>
+  )
+}
+
+/** Decisiones de la pareja: dejar una jugada sobre, usar la reservada o pasar. */
+function PairActions({ game, mate, reserve, onReserve, act }: { game: Game; mate: string; reserve: boolean; onReserve: (v: boolean) => void; act: (a: Action) => void }) {
+  if (game.throws === 0) return null
+  const { sobre } = game
+  if (sobre) {
+    return <button className='btn btn-primary mb-2 w-full' onClick={() => act({ type: 'use' })}>Anotar lo que dejó {mate}: {sobre.pts} en {BOX_LABEL[sobre.box]}</button>
+  }
+  if (canPass(game)) {
+    return <button className='btn mb-2 w-full' onClick={() => act({ type: 'pass' })}>{firstTry(game) ? `Pasar a ${mate}` : 'Pasar, ya anotamos'}</button>
+  }
+  if (!firstTry(game) || !canScore(game)) return null
+  return (
+    <div className='bg-paper-2 mb-2 grid grid-cols-2 gap-1 rounded-xl p-1' role='group' aria-label='Qué hacer con la jugada'>
+      {[false, true].map((v) => (
+        <button key={String(v)} aria-pressed={reserve === v} onClick={() => onReserve(v)}
+          className={cn('min-h-10 rounded-lg text-sm font-bold', reserve === v ? 'bg-paper shadow' : 'text-ink-2')}>{v ? `Dejar sobre a ${mate}` : 'Anotar ya'}</button>
+      ))}
+    </div>
   )
 }

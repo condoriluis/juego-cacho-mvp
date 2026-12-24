@@ -5,9 +5,11 @@ export type Mark = { pts: number; mano: boolean }
 export type Card = Partial<Record<Box, Mark>>
 export type Player = {
   id: string; name: string; isBot: boolean; level?: number
+  /** Asignado al empezar; por parejas lo comparten los dos compañeros. */
+  team?: number
   card: Card; score: number; connected: boolean
 }
-export type Options = { dormida: boolean; alalay: boolean }
+export type Options = { dormida: boolean; alalay: boolean; pairs: boolean }
 export type Game = {
   v: number
   status: 'lobby' | 'playing' | 'ended'
@@ -16,13 +18,22 @@ export type Game = {
   turn: number; round: number; maxRounds: number
   dice: number[]; throws: number; rolled: boolean[]; flips: number[]
   rollId: number
-  last: { playerId: string; box: Box; pts: number; mano: boolean } | null
+  /** Jugada que el primero de la pareja dejó reservada para este turno. */
+  sobre: { box: Box; pts: number; mano: boolean } | null
+  /** La pareja ya anotó en este turno. */
+  noted: boolean
+  series: { key: string; wins: number[]; champion: number | null } | null
+  last:
+    | { type: 'score' | 'sobre'; playerId: string; box: Box; pts: number; mano: boolean }
+    | { type: 'pass'; playerId: string }
+    | null
   result: { winners: string[]; reason: 'dormida' | 'panza' | 'numeros' | 'puntos' } | null
 }
 export type Action =
   | { type: 'roll'; keep: boolean[] }
   | { type: 'flip'; i: number }
-  | { type: 'score'; box: Box }
+  | { type: 'score' | 'sobre'; box: Box }
+  | { type: 'use' | 'pass' }
 export type Result = { ok: true; game: Game } | { ok: false; error: string }
 
 export const BOXES: Box[]
@@ -37,4 +48,8 @@ export function mustFlip(game: Game): boolean
 export function isMano(game: Game): boolean
 export function canScore(game: Game): boolean
 export function canErase(game: Game): boolean
+export function canPass(game: Game): boolean
+export function firstTry(game: Game): boolean
+export function validCount(game: Game, n: number): boolean
+export const PAIRS_ERROR: string
 export function botAction(game: Game): Action

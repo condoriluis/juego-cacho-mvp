@@ -129,6 +129,75 @@ test('empate: ganan ambos', () => {
   assert.deepEqual(r.result, { winners: ['p0', 'p1'], reason: 'puntos' })
 })
 
+const pairs = (options) => game(4, { pairs: true, ...options })
+const T1 = (g, ...d) => ok(E.roll(g, [], seq(...d)))
+
+test('parejas: anota el primero y el segundo puede anotar o pasar', () => {
+  let g = ok(E.score(T1(pairs(), 5, 5, 5, 1, 2), 'quinas'))
+  assert.equal(g.turn, 1)
+  assert.deepEqual(g.players[0].card, g.players[1].card)
+  assert.equal(g.players[1].score, 15)
+  assert.deepEqual(g.players[2].card, {})
+  assert.equal(E.apply(g, { type: 'pass' }).ok, false) // antes debe lanzar
+  g = T1(g, 1, 1, 2, 3, 3)
+  assert.equal(ok(E.apply(g, { type: 'pass' })).turn, 2)
+  const both = ok(E.score(g, 'balas'))
+  assert.equal(both.turn, 2)
+  assert.equal(both.players[0].score, 17)
+  assert.equal(both.noted, false)
+})
+
+test('parejas: jugada sobre, y el segundo elige entre esa o la suya', () => {
+  const s = ok(E.apply(T1(pairs(), 5, 5, 1, 2, 2), { type: 'sobre', box: 'quinas' }))
+  assert.equal(s.turn, 1)
+  assert.deepEqual(s.players[0].card, {})
+  assert.equal(E.apply(s, { type: 'use' }).ok, false)
+  const g = T1(s, 1, 2, 3, 4, 5)
+  assert.equal(E.apply(g, { type: 'pass' }).ok, false) // la pareja está obligada a anotar
+  assert.equal(E.apply(g, { type: 'sobre', box: 'balas' }).ok, false)
+  assert.deepEqual(ok(E.apply(g, { type: 'use' })).players[0].card, { quinas: { pts: 10, mano: true } })
+  const own = ok(E.score(g, 'escalera'))
+  assert.deepEqual(Object.keys(own.players[0].card), ['escalera'])
+  assert.equal(own.sobre, null)
+  assert.equal(own.turn, 2)
+})
+
+test('parejas: el primero no tacha, pasa; y se salta a la pareja con la taquilla llena', () => {
+  const g = pairs({ dormida: false })
+  const rest = Object.fromEntries(E.BOXES.filter((b) => b !== 'balas').map((b) => [b, { pts: 1, mano: false }]))
+  for (const i of [0, 1]) Object.assign(g.players[i], { card: rest, score: 9 })
+  let z = ok(E.flip(ok(E.roll(T1(g, 2, 2, 3, 3, 4), [true, true, true, true, false], seq(4))), 0))
+  assert.equal(E.score(z, 'balas').ok, false)
+  z = ok(E.apply(z, { type: 'pass' }))
+  assert.equal(z.turn, 1)
+  z = ok(E.score(T1(z, 1, 1, 2, 3, 3), 'balas'))
+  assert.equal(z.turn, 2)
+  z = ok(E.score(T1(z, 1, 1, 2, 3, 3), 'balas'))
+  z = ok(E.apply(T1(z, 1, 1, 2, 3, 3), { type: 'pass' }))
+  assert.equal(z.turn, 2) // la pareja 1 ya terminó
+})
+
+test('parejas: serie al mejor de tres', () => {
+  let g = pairs()
+  const sleep = () => { g = ok(E.roll(g, [], () => 3)) }
+  sleep()
+  assert.deepEqual(g.result.winners, ['p0', 'p1'])
+  assert.deepEqual(g.series.wins, [1, 0])
+  g = E.start(g)
+  assert.deepEqual(g.series.wins, [1, 0])
+  sleep()
+  assert.equal(g.series.champion, 0)
+  assert.deepEqual(E.start(g).series.wins, [0, 0])
+})
+
+test('parejas: bots de todos los niveles terminan la partida', () => {
+  for (const level of [1, 2, 3]) for (const n of [4, 6]) for (let k = 0; k < 4; k++) {
+    let g = E.start(E.newGame(Array.from({ length: n }, (_, i) => E.newPlayer({ id: 'b' + i, name: 'b', isBot: true, level })), { pairs: true, dormida: false, alalay: false }))
+    for (let s = 0; g.status === 'playing'; s++) { assert.ok(s < 1000); g = ok(E.apply(g, E.botAction(g), rnd)) }
+    assert.ok(g.players.every((p) => Object.keys(p.card).length === 10) && g.round <= 10)
+  }
+})
+
 test('bots: siempre terminan con jugadas válidas y el nivel se nota', () => {
   const avg = [1, 2, 3].map((level) => {
     let sum = 0
@@ -147,4 +216,14 @@ test('bots: siempre terminan con jugadas válidas y el nivel se nota', () => {
   })
   console.log('promedio por nivel', avg)
   assert.ok(avg[0] < avg[1] && avg[0] < avg[2], avg.join())
+})
+
+test('bot fácil: cinco iguales sin la grande libre no lo traban', () => {
+  for (const box of ['tricas', 'balas']) {
+    const g = game(1, { dormida: false })
+    Object.assign(g.players[0], { isBot: true, level: 1 })
+    for (const b of E.BOXES) if (b !== box) g.players[0].card[b] = { pts: 1, mano: false }
+    const t = T1(g, 3, 3, 3, 3, 3)
+    ok(E.apply(t, E.botAction(t), rnd))
+  }
 })
