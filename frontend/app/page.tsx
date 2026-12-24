@@ -1,169 +1,165 @@
 'use client'
 
-import React, { useState } from 'react'
-import { io } from 'socket.io-client'
+import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Toaster } from '@/components/ui/sonner'
+import { BookOpen, Minus, Plus } from 'lucide-react'
 import { toast } from 'sonner'
-import { UserRoundPen, PlusCircle, LogIn, Hash } from 'lucide-react';
+import * as E from '@/lib/engine'
+import { LEVEL_LABEL } from '@/lib/labels'
+import { getName, getToken, saveLocalGame, saveName } from '@/lib/session'
+import { ask, getSocket, OUTDATED, PROTOCOL } from '@/lib/socket'
+import { unlockAudio } from '@/lib/sound'
+import { cn } from '@/lib/utils'
+import { ThemeSwitch } from '@/components/ui/theme-switch'
+import { RulesDialog } from './components/Dialogs'
+import { RuleOptions } from './components/Lobby'
 
-let socket: any = null
-function getSocket() {
-  if (!socket)
-    socket = io(process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:4000', {
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-      reconnectionAttempts: 5,
-      reconnectionDelay: 1000,
-      timeout: 20000,
-    })
-  return socket
-}
-
-function generateRandomName() {
-  // 20 luchadores populares de WWE
-  const wrestlers = [
-    'The Rock',
-    'John Cena',
-    'The Undertaker',
-    'Stone Cold',
-    'Triple H',
-    'Hulk Hogan',
-    'Randy Orton',
-    'Edge',
-    'Roman Reigns',
-    'Brock Lesnar',
-    'Rey Mysterio',
-    'Kane',
-    'Batista',
-    'Shawn Michaels',
-    'Seth Rollins',
-    'AJ Styles',
-    'CM Punk',
-    'Big Show',
-    'Chris Jericho',
-    'Sheamus'
-  ];
-  
-  const wrestler = wrestlers[Math.floor(Math.random() * wrestlers.length)];
-  
-  return `${wrestler}`;
-}
+type Mode = 'bots' | 'local' | 'online'
+const MODES: [Mode, string][] = [['bots', 'Contra bots'], ['local', 'Mismo celular'], ['online', 'En línea']]
+const BOT_NAMES = ['Condorito', 'Doña Juana', 'Tata Lucho', 'La Imilla', 'El Chapaco']
 
 export default function Home() {
-  const [name, setName] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [joining, setJoining] = useState(false)
-  const [code, setCode] = useState('')
   const router = useRouter()
+  const [mode, setMode] = useState<Mode>('bots')
+  const [name, setName] = useState('')
+  const [bots, setBots] = useState(1)
+  const [level, setLevel] = useState(2)
+  const [names, setNames] = useState(['', ''])
+  const [options, setOptions] = useState({ dormida: true, panza: true })
+  const [code, setCode] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [rules, setRules] = useState(false)
 
-  const createRoom = () => {
-    if (!name.trim()) return toast.error('Por favor ingresa tu nombre')
+  useEffect(() => {
+    setName(getName())
+    router.prefetch('/local')
+    // Adelanta la conexión (y despierta al servidor); si venía de una sala, la deja.
+    if (getSocket().connected) ask('room:leave')
+  }, [router])
 
+  const needName = () => {
+    if (name.trim()) { saveName(name.trim()); return true }
+    toast.error('Escribe tu nombre')
+    document.getElementById('name')?.focus()
+    return false
+  }
+
+  const startLocal = () => {
+    let players: E.Player[]
+    if (mode === 'bots') {
+      if (!needName()) return
+      players = [E.newPlayer({ id: 'me', name: name.trim() }), ...BOT_NAMES.slice(0, bots).map((n, i) => E.newPlayer({ id: 'bot' + i, name: n, isBot: true, level }))]
+    } else {
+      players = names.map((n, i) => E.newPlayer({ id: 'p' + i, name: n.trim() || `Jugador ${i + 1}` }))
+    }
+    unlockAudio()
+    saveLocalGame({ game: E.start(E.newGame(players, options)) })
+    router.push('/local')
+  }
+
+  const createRoom = async () => {
+    if (!needName()) return
+    unlockAudio()
     setCreating(true)
-    const s = getSocket()
-    s.emit('room:create', { hostName: name }, (res: any) => {
-      setCreating(false)
-      if (res?.ok) {
-        router.push('/room/' + res.roomCode + '?name=' + encodeURIComponent(name))
-      } else {
-        toast('Error creando sala: ' + (res?.error || 'Desconocido'))
-      }
-    })
+    const res = await ask('room:create', { name: name.trim(), hostName: name.trim(), token: getToken() }, 60000)
+    setCreating(false)
+    if (!res.ok) return void toast.error(res.error || 'No se pudo crear la sala')
+    if (res.v !== PROTOCOL) return void toast.error(OUTDATED, { duration: 6000 })
+    router.push('/room/' + res.code)
   }
 
-  const joinByCode = () => {
-    if (!name.trim()) return toast.error('Por favor ingresa tu nombre')
-    if (!code.trim()) return toast.error('Por favor ingresa el código de la sala')
-
-    setJoining(true)
-    router.push('/room/' + code.trim() + '?name=' + encodeURIComponent(name))
-  }
-
-  const handleRandomName = () => {
-    setName(generateRandomName())
-    toast.success('¡Nombre aleatorio generado!')
+  const joinRoom = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!needName()) return
+    if (code.trim().length !== 6) return void toast.error('El código tiene 6 caracteres')
+    unlockAudio()
+    router.push('/room/' + code.trim())
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center from-blue-50 to-indigo-100 px-4">
-      <div className="max-w-md w-full bg-white dark:bg-neutral-900 shadow-xl rounded-2xl p-8">
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-extrabold text-gray-800 dark:text-gray-200">🎲 Cacho Online</h1>
-          <p className="text-gray-600 mt-2 dark:text-neutral-400">El clásico juego de dados</p>
+    <main>
+      <div className='aguayo' />
+      <div className='mx-auto max-w-md px-4 pb-8'>
+        <div className='flex justify-end pt-1'>
+          <button className='icon-btn' aria-label='Ver las reglas' onClick={() => setRules(true)}><BookOpen size={20} /></button>
+          <ThemeSwitch />
         </div>
+        <h1 className='text-center text-5xl font-black tracking-tight'>Cacho</h1>
+        <p className='text-ink-2 mt-1 mb-6 text-center'>El juego de dados boliviano, con vaso y todo</p>
 
-        <div className="space-y-6">
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-neutral-400 mb-1">Tu nombre</label>
-            <div className="flex">
-              <input
-                value={name}
-                onChange={e => setName(e.target.value)}
-                className="flex-1 px-4 py-2 border border-gray-300 dark:border-neutral-700 rounded-l-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                placeholder="Ingresa tu nombre"
-                maxLength={20}
-              />
-              <button
-                onClick={handleRandomName}
-                className="px-2 bg-gray-100 hover:bg-gray-200 border border-gray-300 border-l-0 rounded-r-md flex items-center justify-center transition-colors"
-                title="Generar nombre aleatorio"
-              >
-                <UserRoundPen className="w-5 h-5 text-gray-600" />
-              </button>
-            </div>
+        <div className='panel overflow-hidden'>
+          <div className='grid grid-cols-3 border-b' role='tablist'>
+            {MODES.map(([m, label]) => (
+              <button key={m} role='tab' aria-selected={mode === m} onClick={() => setMode(m)}
+                className={cn('min-h-12 text-sm font-bold', mode === m ? 'text-accent shadow-[inset_0_-3px_var(--accent)]' : 'text-ink-2')}>{label}</button>
+            ))}
           </div>
 
-          <button
-            onClick={createRoom}
-            disabled={creating}
-            className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 shadow-sm"
-          >
-            <PlusCircle className="w-5 h-5" />
-            {creating ? 'Creando...' : 'Crear nueva sala'}
-          </button>
+          <div className='grid gap-4 p-5'>
+            {mode !== 'local' && (
+              <div>
+                <label htmlFor='name' className='mb-1 block text-sm font-semibold'>Tu nombre</label>
+                <input id='name' className='field' value={name} maxLength={20} autoComplete='nickname' placeholder='Ej.: Lucía' onChange={(e) => setName(e.target.value)} />
+              </div>
+            )}
 
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-gray-300"></div>
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-2 bg-white text-gray-500 dark:bg-neutral-900 dark:text-neutral-400">o únete a una sala</span>
-            </div>
+            {mode === 'bots' && (
+              <>
+                <Stepper label='Rivales' value={bots} min={1} max={5} onChange={setBots} />
+                <div>
+                  <p className='mb-1 text-sm font-semibold'>Dificultad</p>
+                  <div className='grid grid-cols-3 gap-2'>
+                    {[1, 2, 3].map((l) => <button key={l} aria-pressed={level === l} onClick={() => setLevel(l)} className={cn('btn !px-2', level === l && '!bg-ink !text-paper')}>{LEVEL_LABEL[l]}</button>)}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {mode === 'local' && (
+              <>
+                <Stepper label='Jugadores' value={names.length} min={2} max={E.MAX_PLAYERS} onChange={(n) => setNames((p) => Array.from({ length: n }, (_, i) => p[i] ?? ''))} />
+                <div className='grid gap-2'>
+                  {names.map((n, i) => (
+                    <input key={i} className='field' aria-label={`Nombre del jugador ${i + 1}`} placeholder={`Jugador ${i + 1}`} maxLength={20} value={n}
+                      onChange={(e) => setNames((p) => p.map((v, j) => (j === i ? e.target.value : v)))} />
+                  ))}
+                </div>
+              </>
+            )}
+
+            {mode !== 'online' ? (
+              <>
+                <RuleOptions options={options} onChange={(o) => setOptions((p) => ({ ...p, ...o }))} />
+                <button className='btn btn-primary !min-h-14 text-lg' onClick={startLocal}>Jugar</button>
+              </>
+            ) : (
+              <>
+                <button className='btn btn-primary !min-h-14 text-lg' disabled={creating} onClick={createRoom}>{creating ? 'Conectando…' : 'Crear sala'}</button>
+                <form className='flex gap-2 border-t pt-4' onSubmit={joinRoom}>
+                  <input className='field font-mono uppercase' aria-label='Código de sala' placeholder='Código' maxLength={6} autoCapitalize='characters' autoComplete='off' value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+                  <button className='btn flex-none'>Unirse</button>
+                </form>
+                <p className='text-ink-2 text-center text-sm'>Hasta {E.MAX_PLAYERS} jugadores por sala</p>
+              </>
+            )}
           </div>
-
-          <div className="flex space-x-2">
-            <div className="relative flex-1">
-              <Hash className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
-              <input
-                value={code}
-                onChange={e => setCode(e.target.value.toUpperCase())}
-                className="w-full pl-9 pr-3 py-2 border border-gray-300 dark:border-neutral-700 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                placeholder="Código de sala"
-                maxLength={6}
-              />
-            </div>
-            <button
-              onClick={joinByCode}
-              disabled={joining}
-              className="px-5 py-2 flex items-center justify-center gap-2 bg-gray-700 hover:bg-gray-900 text-white rounded-lg font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 disabled:opacity-50"
-            >
-              <LogIn className="w-5 h-5" />
-              {joining ? '...' : 'Unirse'}
-            </button>
-          </div>
         </div>
-
-        <div className="mt-8 text-center text-sm text-gray-500 dark:text-neutral-400">
-          <p>👥 Máximo 6 jugadores por sala</p>
-          <p className="mt-1">Crea una sala y comparte el código con tus amigos</p>
-        </div>
-        <div className="mt-2 text-center text-xs text-gray-400 dark:text-neutral-500 italic">
-          © {new Date().getFullYear()} Desarrollado por Luis Alberto
-        </div>
+        <p className='text-ink-2 mt-6 text-center text-xs'>© {new Date().getFullYear()} Desarrollado por Luis Alberto</p>
       </div>
-      <Toaster />
+      {rules && <RulesDialog onClose={() => setRules(false)} />}
+    </main>
+  )
+}
+
+function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
+  return (
+    <div className='flex items-center justify-between'>
+      <span className='text-sm font-semibold'>{label}</span>
+      <div className='flex items-center gap-2'>
+        <button className='btn !px-3' aria-label={`Menos ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(value - 1)}><Minus size={18} /></button>
+        <span className='w-8 text-center text-xl font-extrabold tabular-nums' aria-live='polite'>{value}</span>
+        <button className='btn !px-3' aria-label={`Más ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(value + 1)}><Plus size={18} /></button>
+      </div>
     </div>
   )
 }

@@ -1,42 +1,24 @@
 import './globals.css'
 import React from 'react'
+import type { Metadata, Viewport } from 'next'
 import { RootProvider } from '@/providers'
-import { DisableInspectProvider } from "@/providers/DisableInspectProvider"
-import Image from 'next/image'
-import { ThemeSwitch } from '@/components/ui/theme-switch'
 
-export const metadata = {
-  title: 'Cacho MVP',
-  description: 'Juego de Cacho - MVP',
+export const metadata: Metadata = {
+  title: 'Cacho Alalay | El juego de dados boliviano',
+  description: 'Juega cacho boliviano en línea con amigos, contra bots o en el mismo celular, con cubilete, volteo de dados y taquilla.',
+}
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#5a3119',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es" suppressHydrationWarning>
-      <body className="relative min-h-screen bg-gray-100 dark:bg-gray-900 ">
-        
-        <div className="absolute inset-0 z-0 pointer-events-none">
-          <Image 
-            src="/images/cacho-bg.svg"
-            alt="Fondo de juego de cacho"
-            fill
-            priority
-            style={{ objectFit: 'cover' }}
-          />
-        </div>
-
-        <RootProvider>
-          <DisableInspectProvider>
-            <div className="relative z-10">
-              {children}
-            </div>
-
-            <div className="fixed bottom-4 left-4 z-50">
-              <ThemeSwitch />
-            </div>
-          </DisableInspectProvider>
-        </RootProvider>
-
+      <body className="min-h-dvh">
+        <RootProvider>{children}</RootProvider>
       </body>
     </html>
   )

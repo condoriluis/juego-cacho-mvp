@@ -5,16 +5,18 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "node --watch index.js",
+    "test": "node --test",
+    "sync-engine": "node -e \"require('fs').copyFileSync('engine.js','../frontend/lib/engine.js')\""
   },
   "dependencies": {
-    "express": "^5.1.0",
-    "socket.io": "^4.7.5"
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
-    "nodemon": "^3.0.0"
+    "socket.io-client": "^4.8.4"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   }
 }
