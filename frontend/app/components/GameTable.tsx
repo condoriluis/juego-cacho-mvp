@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { BookOpen, LogOut, Volume2, VolumeX } from 'lucide-react'
-import { mustFlip, type Action, type Box, type Game } from '@/lib/engine'
+import { boxPoints, BOXES, canErase, mustFlip, type Action, type Box, type Game } from '@/lib/engine'
 import { BOX_LABEL } from '@/lib/labels'
 import { isMuted, play, setMuted, vibrate } from '@/lib/sound'
 import { cn } from '@/lib/utils'
@@ -117,15 +117,17 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
   if (throwIds.current.every((id) => id !== game.rollId)) throwIds.current = throwIds.current.map((id, i) => (game.rolled[i] ? game.rollId : id))
 
   const kept = keep.filter(Boolean).length
+  const scorable = BOXES.some((b) => !current.card[b] && boxPoints(game.dice, b, false) > 0)
   let guide: string
   if (!playing) guide = 'Partida terminada'
   else if (!myTurn) guide = !current.connected ? `${current.name} no tiene conexión, esperando…` : `Juega ${current.name}`
   else if (waiting || shaking) guide = 'Agitando…'
   else if (busy) guide = '…'
   else if (game.throws === 0) guide = meId === null ? `${current.name}, agita y suelta el vaso` : 'Tu turno: agita y suelta el vaso'
-  else if (game.throws === 1) guide = kept === 5 ? 'Anota de mano en la taquilla' : kept ? `Lanza los otros ${5 - kept} o anota de mano` : 'Anota de mano o guarda dados'
+  else if (game.throws === 1) guide = !scorable ? (kept === 5 ? 'Devuelve al menos un dado al vaso' : 'Guarda dados y lanza el resto') : kept === 5 ? 'Anota de mano en la taquilla' : kept ? `Lanza los otros ${5 - kept} o anota de mano` : 'Anota de mano o guarda dados'
   else if (mustFlip(game)) guide = 'Toca un dado para voltearlo'
   else if (game.flips.length === 0) guide = '¡Grande! Anótala'
+  else if (canErase(game)) guide = flipsLeft ? 'Voltea otro dado o tacha una casilla' : 'Nada sirve: tacha una casilla'
   else guide = flipsLeft ? 'Anota, o voltea otro dado' : 'Elige una casilla'
 
   const last = game.last

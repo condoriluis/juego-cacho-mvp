@@ -26,6 +26,6 @@ export const saveName = (name: string) => write(localStorage, 'cacho:name', name
 
 export type LocalSave = { game: import('./engine').Game }
 export function getLocalGame(): LocalSave | null {
-  try { return JSON.parse(read(localStorage, 'cacho:partida3') || 'null') } catch { return null }
+  try { return JSON.parse(read(localStorage, 'cacho:partida4') || 'null') } catch { return null }
 }
-export const saveLocalGame = (s: LocalSave) => write(localStorage, 'cacho:partida3', JSON.stringify(s))
+export const saveLocalGame = (s: LocalSave) => write(localStorage, 'cacho:partida4', JSON.stringify(s))

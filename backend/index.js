@@ -4,7 +4,7 @@ const crypto = require('crypto')
 const { Server } = require('socket.io')
 const E = require('./engine')
 
-const PROTOCOL = 3
+const PROTOCOL = 4
 const REACTIONS = ['risa', 'pensando', 'sorpresa', 'tristeza', 'llanto', 'enojo', 'like', 'aplausos', 'bendicion', 'enojado', 'celebrar', 'dados']
 const BOT_NAMES = ['Condorito', 'Doña Juana', 'Tata Lucho', 'La Imilla', 'El Chapaco', 'Camba Loco']
 
@@ -217,13 +217,13 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
       reply({ ok: true })
     })
 
-    on('room:options', ({ dormida, panza }, reply) => {
+    on('room:options', ({ dormida, alalay }, reply) => {
       const room = myRoom()
       const error = hostInLobby(room)
       if (error) return error
       const options = { ...room.game.options }
       if (typeof dormida === 'boolean') options.dormida = dormida
-      if (typeof panza === 'boolean') options.panza = panza
+      if (typeof alalay === 'boolean') options.alalay = alalay
       room.game = { ...room.game, options }
       broadcast(room)
       reply({ ok: true })

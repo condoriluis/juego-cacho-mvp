@@ -7,7 +7,7 @@ export type Player = {
   id: string; name: string; isBot: boolean; level?: number
   card: Card; score: number; connected: boolean
 }
-export type Options = { dormida: boolean; panza: boolean }
+export type Options = { dormida: boolean; alalay: boolean }
 export type Game = {
   v: number
   status: 'lobby' | 'playing' | 'ended'
@@ -17,7 +17,7 @@ export type Game = {
   dice: number[]; throws: number; rolled: boolean[]; flips: number[]
   rollId: number
   last: { playerId: string; box: Box; pts: number; mano: boolean } | null
-  result: { winners: string[]; reason: 'dormida' | 'panza' | 'puntos' } | null
+  result: { winners: string[]; reason: 'dormida' | 'panza' | 'numeros' | 'puntos' } | null
 }
 export type Action =
   | { type: 'roll'; keep: boolean[] }
@@ -36,4 +36,5 @@ export function apply(game: Game, action: Action, randomDie: () => number): Resu
 export function mustFlip(game: Game): boolean
 export function isMano(game: Game): boolean
 export function canScore(game: Game): boolean
+export function canErase(game: Game): boolean
 export function botAction(game: Game): Action

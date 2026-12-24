@@ -25,7 +25,7 @@ export default function Home() {
   const [bots, setBots] = useState(1)
   const [level, setLevel] = useState(2)
   const [names, setNames] = useState(['', ''])
-  const [options, setOptions] = useState({ dormida: true, panza: false })
+  const [options, setOptions] = useState({ dormida: true, alalay: true })
   const [code, setCode] = useState('')
   const [creating, setCreating] = useState(false)
   const [saved, setSaved] = useState<{ local?: E.Game; room?: string }>({})

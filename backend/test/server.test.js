@@ -29,7 +29,7 @@ test('dos humanos: turnos, permisos y secretos', async (t) => {
   const a = client(), b = client()
   const c = await a.ask('room:create', { name: ' Ana ', token: tok('a') })
   assert.equal(c.ok, true)
-  assert.equal(c.v, 3)
+  assert.equal(c.v, 4)
   const j = await b.ask('room:join', { code: c.code.toLowerCase(), name: 'Ana', token: tok('b') })
   assert.equal(j.ok, true)
   assert.deepEqual(j.game.players.map((p) => p.name), ['Ana', 'Ana 2'])
@@ -39,9 +39,11 @@ test('dos humanos: turnos, permisos y secretos', async (t) => {
   assert.equal((await a.ask('game:start', {})).ok, true)
   assert.equal((await b.ask('game:action', { type: 'roll', keep: [] })).error, 'No es tu turno')
   assert.equal((await a.ask('game:action', { type: 'roll', keep: [] })).ok, true)
-  assert.equal((await a.ask('game:action', { type: 'score', box: 'balas' })).ok, true)
+  const { NUMBERS } = require('../engine')
+  const box = NUMBERS[(await a.until((s) => s.game.throws === 1)).game.dice[0] - 1]
+  assert.equal((await a.ask('game:action', { type: 'score', box })).ok, true)
   const st = await b.until((s) => s.game.turn === 1)
-  assert.ok(st.game.players[0].card.balas)
+  assert.ok(st.game.players[0].card[box])
   assert.equal((await b.ask('player:reaction', { name: 'risa' })).ok, true)
   assert.equal((await b.ask('player:reaction', { name: 'risa' })).ok, false)
   assert.equal((await b.ask('player:reaction', { name: '../x' })).ok, false)
@@ -60,14 +62,15 @@ test('partida contra bot llega al final y hay revancha', async (t) => {
   const { client } = await setup(t)
   const a = client()
   const { playerId } = await a.ask('room:create', { name: 'Ana', token: tok('a') })
-  await a.ask('room:options', { dormida: false, panza: false })
+  await a.ask('room:options', { dormida: false, alalay: false })
   await a.ask('bot:add', { level: 1 })
   await a.ask('game:start', {})
-  for (let r = 0; r < 10; r++) {
-    const st = await a.until((s) => s.game.status === 'ended' || (s.game.players[s.game.turn].id === playerId && s.game.throws === 0 && Object.keys(s.game.players[0].card).length === r))
-    assert.equal((await a.ask('game:action', { type: 'roll', keep: [] })).ok, true)
-    const box = require('../engine').BOXES.find((b) => !st.game.players[0].card[b])
-    assert.equal((await a.ask('game:action', { type: 'score', box })).ok, true)
+  const { botAction } = require('../engine')
+  for (;;) {
+    const st = await a.until((s) => s.game.status === 'ended' || s.game.players[s.game.turn].id === playerId)
+    if (st.game.status === 'ended') break
+    const r = await a.ask('game:action', botAction(st.game))
+    assert.equal(r.ok, true, r.error)
   }
   const end = await a.until((s) => s.game.status === 'ended')
   assert.equal(end.game.result.reason, 'puntos')
@@ -81,7 +84,7 @@ test('reconexión conserva asiento y anfitrión; al ausente le juega el piloto',
   const a = client(), b = client()
   const { code, playerId } = await a.ask('room:create', { name: 'Ana', token: tok('a') })
   await b.ask('room:join', { code, name: 'Beto', token: tok('b') })
-  await a.ask('room:options', { dormida: false, panza: false })
+  await a.ask('room:options', { dormida: false, alalay: false })
   await a.ask('game:start', {})
   a.close()
   await b.until((s) => s.game.turn === 1) // jugó el piloto por Ana

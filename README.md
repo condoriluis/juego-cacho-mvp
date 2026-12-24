@@ -21,7 +21,8 @@ El modo contra bots y el de un solo celular corren en el navegador y no usan el 
 
 - Escaleras: 1-2-3-4-5 y 2-3-4-5-6. Grande: 50.
 - **Dormida**: cinco iguales al primer tiro ganan la partida. Se puede desactivar.
-- **Panza de oro** (opcional, desactivada): escalera, full y póker de mano, más la grande, ganan la partida.
+- **Alalay**: gana la partida quien tiene la grande y además la panza de oro (escalera, full y póker de mano) o póker en los seis números. Se puede desactivar.
+- Solo se puede tachar una casilla si, tras los volteos, ninguna libre suma puntos.
 
 No existe un reglamento único: cambia según la ciudad y el torneo. Referencias: [Wikipedia](https://es.wikipedia.org/wiki/Cacho_Alalay), [Reglamento de Cacho](https://es.scribd.com/document/516238873/Reglamento-de-Cacho).
 

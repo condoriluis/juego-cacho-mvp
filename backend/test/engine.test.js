@@ -89,20 +89,44 @@ test('grande de huevo no es dormida', () => {
 })
 
 test('panza de oro gana la partida', () => {
-  const g = game(2, { panza: true })
+  const g = game()
   const mano = { pts: 1, mano: true }
   g.players[0].card = { escalera: mano, full: mano, grande: { pts: 50, mano: false } }
   const r = ok(E.score(ok(E.roll(g, [], seq(2, 2, 2, 2, 1))), 'poker'))
   assert.equal(r.result.reason, 'panza')
 })
 
+test('alalay de números: póker o más en las seis y la grande', () => {
+  const g = game()
+  g.players[0].card = { grande: { pts: 50, mano: false } }
+  E.NUMBERS.slice(0, 5).forEach((b, i) => { g.players[0].card[b] = { pts: 4 * (i + 1), mano: false } })
+  const g1 = ok(E.roll(g, [], seq(6, 6, 6, 6, 1)))
+  assert.equal(ok(E.score(g1, 'senas')).result.reason, 'numeros')
+  const g2 = ok(E.roll(g, [], seq(6, 6, 6, 2, 1)))
+  assert.equal(ok(E.score(g2, 'senas')).status, 'playing')
+})
+
+test('solo se tacha si ninguna casilla sirve y ya se usaron los dos tiros', () => {
+  const g = game()
+  for (const b of E.BOXES) if (b !== 'grande' && b !== 'balas') g.players[0].card[b] = { pts: 1, mano: false }
+  const g1 = ok(E.roll(g, [], seq(2, 2, 3, 3, 4)))
+  assert.equal(E.score(g1, 'grande').ok, false) // falta el segundo tiro
+  const g2 = ok(E.roll(g1, [true, true, true, true, false], seq(6)))
+  assert.equal(E.score(ok(E.flip(g2, 4)), 'grande').ok, false) // la bala sirve
+  const g3 = ok(E.flip(g2, 0))
+  assert.equal(E.canErase(g3), true)
+  assert.deepEqual(ok(E.score(g3, 'grande')).players[0].card.grande, { pts: 0, mano: false })
+})
+
 test('empate: ganan ambos', () => {
-  let g = game(2, { panza: false })
-  while (g.status === 'playing') {
-    g = ok(E.roll(g, [], seq(1, 2, 2, 4, 6)))
-    g = ok(E.score(g, E.BOXES.find((b) => !g.players[g.turn].card[b])))
-  }
-  assert.deepEqual(g.result, { winners: ['p0', 'p1'], reason: 'puntos' })
+  const g = game(2, { alalay: false })
+  const full = Object.fromEntries(E.BOXES.map((b) => [b, { pts: 1, mano: false }]))
+  g.players[1].card = full
+  g.players[1].score = 10
+  const { balas, ...rest } = full
+  g.players[0].card = rest
+  const r = ok(E.score(ok(E.roll(g, [], seq(1, 2, 2, 4, 6))), 'balas'))
+  assert.deepEqual(r.result, { winners: ['p0', 'p1'], reason: 'puntos' })
 })
 
 test('bots: siempre terminan con jugadas válidas y el nivel se nota', () => {
@@ -110,7 +134,7 @@ test('bots: siempre terminan con jugadas válidas y el nivel se nota', () => {
     let sum = 0
     const N = 40
     for (let k = 0; k < N; k++) {
-      let g = E.start(E.newGame([E.newPlayer({ id: 'b', name: 'b', isBot: true, level })], { dormida: false, panza: false }))
+      let g = E.start(E.newGame([E.newPlayer({ id: 'b', name: 'b', isBot: true, level })], { dormida: false, alalay: false }))
       let steps = 0
       while (g.status === 'playing') {
         g = ok(E.apply(g, E.botAction(g), rnd))

@@ -1,7 +1,7 @@
 'use client'
 
 import React, { memo, useEffect, useState } from 'react'
-import { boxPoints, canScore, isMano, type Box, type Game, type Player } from '@/lib/engine'
+import { boxPoints, canErase, canScore, isMano, type Box, type Game, type Player } from '@/lib/engine'
 import { BOX_LABEL, GRID } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { Pip } from './Die'
@@ -17,6 +17,7 @@ type Props = { player: Player; game: Game; /** El jugador puede anotar ahora mis
 export function Taquilla({ player, game, active, onScore }: Props) {
   const [armed, setArmed] = useState<Box | null>(null)
   const open = active && canScore(game)
+  const erase = open && canErase(game)
   const mano = isMano(game)
   const points = (box: Box) => boxPoints(game.dice, box, mano)
   const free = [...GRID, 'grande' as const].filter((b) => !player.card[b])
@@ -40,7 +41,7 @@ export function Taquilla({ player, game, active, onScore }: Props) {
             <span className='cell-val' aria-label={mark.pts ? undefined : 'Tachada'}>{mark.pts || <span className='opacity-50'>✕</span>}</span>
             <span className='cell-sub'>{mark.mano && !n ? '✋ de mano' : ''}</span>
           </div>
-        ) : open ? (
+        ) : open && (pts > 0 || erase) ? (
           <button className={cn('cell-in open', armed === box ? 'arm' : pts > 0 && (pts === best ? 'best' : 'good'))} onClick={press}
             aria-label={pts > 0 ? `Anotar ${pts} en ${BOX_LABEL[box]}` : `Tachar ${BOX_LABEL[box]}`}>
             {name}

@@ -40,9 +40,9 @@ function newPlayer({ id, name, isBot = false, level = 2 }) {
 
 function newGame(players = [], options = {}) {
   return {
-    v: 3,
+    v: 4,
     status: 'lobby',
-    options: { dormida: true, panza: false, ...options },
+    options: { dormida: true, alalay: true, ...options },
     players,
     turn: 0,
     round: 1,
@@ -130,12 +130,23 @@ function finish(game, winners, reason) {
   return { ...game, status: 'ended', result: { winners, reason } }
 }
 
-/** Panza de oro: escalera, full y póker de mano, más la grande. */
-function hasPanza(card) {
-  return GAMES.every((b) => card[b] && card[b].pts > 0 && card[b].mano) && Boolean(card.grande && card.grande.pts > 0)
+/**
+ * Alalay: gana la partida quien tiene la grande y además
+ * - panza de oro: escalera, full y póker de mano; o
+ * - póker o más (cuatro dados) en las seis casillas de números.
+ */
+function alalay(card) {
+  if (!card.grande || !card.grande.pts) return null
+  if (GAMES.every((b) => card[b] && card[b].pts > 0 && card[b].mano)) return 'panza'
+  if (NUMBERS.every((b, i) => card[b] && card[b].pts >= 4 * (i + 1))) return 'numeros'
+  return null
 }
 
-/** Anota en una casilla; si la jugada no sirve, la tacha con 0. */
+const openBoxes = (game) => BOXES.filter((b) => !game.players[game.turn].card[b])
+/** Solo se puede tachar tras el segundo tiro y si ninguna casilla libre suma puntos. */
+const canErase = (g) => canScore(g) && g.throws === 2 && openBoxes(g).every((b) => !boxPoints(g.dice, b, false))
+
+/** Anota en una casilla; si ninguna sirve, la tacha con 0. */
 function score(game, box) {
   if (game.status !== 'playing') return fail('La partida no está en curso')
   if (game.throws === 0) return fail('Primero lanza los dados')
@@ -146,11 +157,13 @@ function score(game, box) {
 
   const mano = isMano(game)
   const pts = boxPoints(game.dice, box, mano)
+  if (!pts && !canErase(game)) return fail('Solo puedes tachar cuando ninguna casilla te sirve')
   const players = withScore(game, box, pts, mano && pts > 0)
   const last = { playerId: player.id, box, pts, mano: mano && pts > 0 }
   const g = { ...game, players, last }
 
-  if (g.options.panza && hasPanza(players[g.turn].card)) return { ok: true, game: finish(g, [player.id], 'panza') }
+  const won = g.options.alalay && alalay(players[g.turn].card)
+  if (won) return { ok: true, game: finish(g, [player.id], won) }
   if (players.every((p) => BOXES.every((b) => p.card[b]))) {
     const best = Math.max(...players.map((p) => p.score))
     return { ok: true, game: finish(g, players.filter((p) => p.score === best).map((p) => p.id), 'puntos') }
@@ -204,8 +217,9 @@ function bestBox(dice, card, mano, smart) {
     if (card[box]) continue
     const pts = row[b]
     const value = smart ? pts - PAR[box] : pts
-    // A igualdad se sacrifica la casilla menos valiosa.
-    if (!best || value > best.value || (value === best.value && PAR[box] < PAR[best.box])) best = { box, pts, value }
+    // No se tacha si algo suma. A igualdad se sacrifica la casilla menos valiosa.
+    if (best && best.pts > 0 && !pts) continue
+    if (!best || (pts > 0 && !best.pts) || value > best.value || (value === best.value && PAR[box] < PAR[best.box])) best = { box, pts, value }
   }
   return best
 }
@@ -259,7 +273,7 @@ function botAction(game) {
       return { type: 'roll', keep: game.dice.map((d) => d === top) }
     }
     const again = bestKeep(game.dice, card, smart)
-    return now.value >= again.value ? { type: 'score', box: now.box } : { type: 'roll', keep: again.keep }
+    return now.pts > 0 && now.value >= again.value ? { type: 'score', box: now.box } : { type: 'roll', keep: again.keep }
   }
   if (game.flips.length) {
     // Tras el primer volteo: ¿compensa voltear otro?
@@ -290,5 +304,5 @@ function apply(game, action, randomDie) {
 module.exports = {
   NUMBERS, GAMES, BOXES, MAX_PLAYERS,
   opposite, boxPoints, newPlayer, newGame, start,
-  roll, flip, score, apply, mustFlip, isMano, canScore, botAction,
+  roll, flip, score, apply, mustFlip, isMano, canScore, canErase, botAction,
 }
