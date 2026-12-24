@@ -11,16 +11,17 @@ El modo contra bots y el de un solo celular corren en el navegador y no usan el 
 
 - Dos tiros por turno. Tras el primero se anota **de mano** o se guardan dados y se lanza el resto.
 - Tras el segundo tiro es obligatorio **voltear** un dado a su cara opuesta, y opcional voltear otro (**de huevo**).
-- Relanzar los cinco dados cuenta como de mano; en ese caso voltear es opcional.
-- Taquilla en forma de tres en raya, con dos casillas de grande debajo:
+- Si la grande sale al segundo tiro, no hace falta voltear.
+- Taquilla en forma de tres en raya, con la grande y la dormida debajo:
 
 | Balas (1) | Escalera 25 / 20 | Cuadras (4) |
 |---|---|---|
 | **Tontos (2)** | **Full 35 / 30** | **Quinas (5)** |
-| **Trenes (3)** | **Póker 45 / 40** | **Senas (6)** |
+| **Tricas (3)** | **Póker 45 / 40** | **Senas (6)** |
 
-- Escaleras: 1-2-3-4-5, 2-3-4-5-6 y 3-4-5-6-1. Grande: 50.
-- **Dormida** (grande de mano) y **panza de oro** (escalera, full y póker de mano, más una grande) ganan la partida. Ambas se pueden desactivar.
+- Escaleras: 1-2-3-4-5 y 2-3-4-5-6. Grande: 50.
+- **Dormida**: cinco iguales al primer tiro ganan la partida. Se puede desactivar.
+- **Panza de oro** (opcional, desactivada): escalera, full y póker de mano, más la grande, ganan la partida.
 
 No existe un reglamento único: cambia según la ciudad y el torneo. Referencias: [Wikipedia](https://es.wikipedia.org/wiki/Cacho_Alalay), [Reglamento de Cacho](https://es.scribd.com/document/516238873/Reglamento-de-Cacho).
 

@@ -89,8 +89,8 @@ export function RuleOptions({ options, disabled, onChange }: { options: Game['op
   )
   return (
     <div>
-      {row('dormida', 'Dormida', 'Cinco iguales de mano ganan la partida')}
-      {row('panza', 'Panza de oro', 'Escalera, full y póker de mano más una grande ganan')}
+      {row('dormida', 'Dormida', 'Cinco iguales al primer tiro ganan la partida')}
+      {row('panza', 'Panza de oro', 'Escalera, full y póker de mano más la grande ganan')}
     </div>
   )
 }

@@ -2,10 +2,14 @@
 
 import React, { memo, useEffect, useState } from 'react'
 import { boxPoints, canScore, isMano, type Box, type Game, type Player } from '@/lib/engine'
-import { BELOW, BOX_LABEL, GRID } from '@/lib/labels'
+import { BOX_LABEL, GRID } from '@/lib/labels'
 import { cn } from '@/lib/utils'
+import { Pip } from './Die'
 
-const NUMBER_OF: Partial<Record<Box, number>> = { balas: 1, tontos: 2, trenes: 3, cuadras: 4, quinas: 5, senas: 6 }
+const NUMBER_OF: Partial<Record<Box, number>> = { balas: 1, tontos: 2, tricas: 3, cuadras: 4, quinas: 5, senas: 6 }
+
+// Lo que vale cada casilla vacía, como en la hoja de cacho.
+const WORTH: Partial<Record<Box, string>> = { escalera: '20 · mano 25', full: '30 · mano 35', poker: '40 · mano 45', grande: '50 puntos' }
 
 type Props = { player: Player; game: Game; /** El jugador puede anotar ahora mismo. */ active: boolean; onScore: (box: Box) => void }
 
@@ -15,7 +19,7 @@ export function Taquilla({ player, game, active, onScore }: Props) {
   const open = active && canScore(game)
   const mano = isMano(game)
   const points = (box: Box) => boxPoints(game.dice, box, mano)
-  const free = [...GRID, ...BELOW].filter((b) => !player.card[b])
+  const free = [...GRID, 'grande' as const].filter((b) => !player.card[b])
   const best = open ? Math.max(...free.map(points)) : 0
 
   // Tachar exige confirmar; cualquier cambio en la jugada lo cancela.
@@ -26,7 +30,7 @@ export function Taquilla({ player, game, active, onScore }: Props) {
     const pts = open && !mark ? points(box) : 0
     const press = () => (pts > 0 || armed === box ? onScore(box) : setArmed(box))
     const n = NUMBER_OF[box]
-    const name = <span className='cell-name'>{BOX_LABEL[box]}{n ? ` · ${n}` : ''}</span>
+    const name = <span className='cell-name'>{n && <Pip value={n} />}{BOX_LABEL[box]}</span>
     const fresh = game.last?.playerId === player.id && game.last.box === box
     return (
       <div key={box} className={cn('cell', className)}>
@@ -44,7 +48,7 @@ export function Taquilla({ player, game, active, onScore }: Props) {
             {armed === box && <span className='cell-sub'>¿Tachar?</span>}
           </button>
         ) : (
-          <div className='cell-in'>{name}<span className='cell-val opacity-0'>0</span></div>
+          <div className='cell-in'>{name}<span className='cell-sub mt-1.5'>{WORTH[box] ?? `máx. ${n! * 5}`}</span></div>
         )}
       </div>
     )
@@ -55,8 +59,19 @@ export function Taquilla({ player, game, active, onScore }: Props) {
       <div className='taquilla'>
         {GRID.map((box, i) => cell(box, cn(i % 3 === 1 && 'mid', i < 3 && 'row1', i > 5 && 'row3')))}
       </div>
-      <div className='mt-2 grid grid-cols-2 gap-2'>
-        {BELOW.map((box) => cell(box, 'rounded-xl !min-h-[60px] !border-2 border-dashed'))}
+      <div className={cn('below', !game.options.dormida && 'solo')}>
+        {cell('grande', '')}
+        {game.options.dormida && (
+          <>
+            <svg viewBox='0 0 40 60' className='slash' aria-hidden><path d='M36 4 L4 56' /></svg>
+            <div className='cell'>
+              <div className={cn('cell-in', game.result?.reason === 'dormida' && game.result.winners.includes(player.id) && 'best')}>
+                <span className='cell-name'>Dormida</span>
+                <span className='cell-sub mt-1.5'>Gana la partida</span>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )
@@ -66,9 +81,9 @@ export function Taquilla({ player, game, active, onScore }: Props) {
 export const MiniTaquilla = memo(function MiniTaquilla({ player }: { player: Player }) {
   return (
     <span className='mini' aria-hidden>
-      {[...GRID, ...BELOW].map((box, i) => {
+      {[...GRID, 'grande' as const].map((box, i) => {
         const m = player.card[box]
-        return <span key={box} className={cn(i % 3 === 1 && i < 9 && 'mid', i < 6 && 'top')}>{m ? m.pts || '✕' : ''}</span>
+        return <span key={box} className={cn(i % 3 === 1 && i < 9 && 'mid', i < 6 && 'top', box === 'grande' && 'col-span-3')}>{m ? m.pts || '✕' : ''}</span>
       })}
     </span>
   )

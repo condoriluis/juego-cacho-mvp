@@ -29,7 +29,7 @@ test('dos humanos: turnos, permisos y secretos', async (t) => {
   const a = client(), b = client()
   const c = await a.ask('room:create', { name: ' Ana ', token: tok('a') })
   assert.equal(c.ok, true)
-  assert.equal(c.v, 2)
+  assert.equal(c.v, 3)
   const j = await b.ask('room:join', { code: c.code.toLowerCase(), name: 'Ana', token: tok('b') })
   assert.equal(j.ok, true)
   assert.deepEqual(j.game.players.map((p) => p.name), ['Ana', 'Ana 2'])
@@ -63,7 +63,7 @@ test('partida contra bot llega al final y hay revancha', async (t) => {
   await a.ask('room:options', { dormida: false, panza: false })
   await a.ask('bot:add', { level: 1 })
   await a.ask('game:start', {})
-  for (let r = 0; r < 11; r++) {
+  for (let r = 0; r < 10; r++) {
     const st = await a.until((s) => s.game.status === 'ended' || (s.game.players[s.game.turn].id === playerId && s.game.throws === 0 && Object.keys(s.game.players[0].card).length === r))
     assert.equal((await a.ask('game:action', { type: 'roll', keep: [] })).ok, true)
     const box = require('../engine').BOXES.find((b) => !st.game.players[0].card[b])
@@ -71,7 +71,7 @@ test('partida contra bot llega al final y hay revancha', async (t) => {
   }
   const end = await a.until((s) => s.game.status === 'ended')
   assert.equal(end.game.result.reason, 'puntos')
-  assert.equal(Object.keys(end.game.players[1].card).length, 11)
+  assert.equal(Object.keys(end.game.players[1].card).length, 10)
   assert.equal((await a.ask('game:start', {})).ok, true)
   await a.until((s) => s.game.status === 'playing' && s.game.players[0].score === 0)
 })

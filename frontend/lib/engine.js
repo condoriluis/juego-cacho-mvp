@@ -6,15 +6,14 @@
  * Edita el del backend y ejecuta `npm run sync-engine`; los tests fallan si difieren.
  */
 
-const NUMBERS = ['balas', 'tontos', 'trenes', 'cuadras', 'quinas', 'senas']
+const NUMBERS = ['balas', 'tontos', 'tricas', 'cuadras', 'quinas', 'senas']
 const GAMES = ['escalera', 'full', 'poker']
-const GRANDES = ['grande1', 'grande2']
-const BOXES = [...NUMBERS, ...GAMES, ...GRANDES]
-// Puntos "de huevo"; de mano suman 5 más (la grande siempre vale 50).
-const BASE = { escalera: 20, full: 30, poker: 40, grande1: 50, grande2: 50 }
+const BOXES = [...NUMBERS, ...GAMES, 'grande']
+// Puntos "de huevo"; de mano suman 5 más (la grande vale 50; al primer tiro es dormida).
+const BASE = { escalera: 20, full: 30, poker: 40, grande: 50 }
 const MANO_BONUS = 5
 const MAX_PLAYERS = 6
-const STRAIGHTS = ['12345', '23456', '13456'] // la tercera es 3-4-5-6-1
+const STRAIGHTS = ['12345', '23456']
 
 const opposite = (v) => 7 - v
 
@@ -41,9 +40,9 @@ function newPlayer({ id, name, isBot = false, level = 2 }) {
 
 function newGame(players = [], options = {}) {
   return {
-    v: 2,
+    v: 3,
     status: 'lobby',
-    options: { dormida: true, panza: true, ...options },
+    options: { dormida: true, panza: false, ...options },
     players,
     turn: 0,
     round: 1,
@@ -57,7 +56,7 @@ function newGame(players = [], options = {}) {
 
 function freshTurn() {
   // rolled: qué dados salieron del vaso en el último tiro
-  return { dice: [1, 2, 3, 4, 5], throws: 0, mano: true, rolled: [true, true, true, true, true], flips: [] }
+  return { dice: [1, 2, 3, 4, 5], throws: 0, rolled: [true, true, true, true, true], flips: [] }
 }
 
 function start(game) {
@@ -75,10 +74,11 @@ function start(game) {
 
 const fail = (error) => ({ ok: false, error })
 
-/** El volteo es obligatorio tras el segundo tiro, salvo que se hayan relanzado los cinco. */
-const mustFlip = (g) => g.throws === 2 && !g.mano && g.flips.length === 0
-/** ¿La mano actual (con volteos) cuenta como "de mano"? */
-const isMano = (g) => g.mano && g.flips.length === 0
+const allEqual = (dice) => dice.every((d) => d === dice[0])
+/** El volteo es obligatorio tras el segundo tiro, salvo que ya haya salido la grande. */
+const mustFlip = (g) => g.throws === 2 && g.flips.length === 0 && !allEqual(g.dice)
+/** De mano: al primer tiro. Con el segundo ya es de huevo. */
+const isMano = (g) => g.throws === 1
 const canScore = (g) => g.status === 'playing' && g.throws > 0 && !mustFlip(g)
 
 /** keep[i] = true deja ese dado en la mesa. randomDie() devuelve 1..6. */
@@ -91,18 +91,14 @@ function roll(game, keep, randomDie) {
     ...game,
     dice: game.dice.map((d, i) => (rolled[i] ? randomDie() : d)),
     throws: game.throws + 1,
-    mano: !rolled.includes(false),
     rolled,
     flips: [],
     rollId: game.rollId + 1,
   }
-  const dormida = g.options.dormida && g.mano && g.dice.every((d) => d === g.dice[0])
+  const dormida = g.options.dormida && g.throws === 1 && allEqual(g.dice)
   if (!dormida) return { ok: true, game: g }
-  // Dormida: grande de mano, gana la partida en el acto.
-  const p = g.players[g.turn]
-  const slot = GRANDES.find((b) => !p.card[b])
-  const players = slot ? withScore(g, slot, 50, true) : g.players
-  return { ok: true, game: finish({ ...g, players }, [p.id], 'dormida') }
+  // Dormida: cinco iguales al primer tiro ganan la partida en el acto.
+  return { ok: true, game: finish(g, [g.players[g.turn].id], 'dormida') }
 }
 
 /** Voltea un dado a su cara opuesta; volver a tocarlo lo deshace. */
@@ -134,9 +130,9 @@ function finish(game, winners, reason) {
   return { ...game, status: 'ended', result: { winners, reason } }
 }
 
-/** Panza de oro: escalera, full y póker de mano, más una grande. */
+/** Panza de oro: escalera, full y póker de mano, más la grande. */
 function hasPanza(card) {
-  return GAMES.every((b) => card[b] && card[b].pts > 0 && card[b].mano) && GRANDES.some((b) => card[b] && card[b].pts > 0)
+  return GAMES.every((b) => card[b] && card[b].pts > 0 && card[b].mano) && Boolean(card.grande && card.grande.pts > 0)
 }
 
 /** Anota en una casilla; si la jugada no sirve, la tacha con 0. */
@@ -166,9 +162,9 @@ function score(game, box) {
 // ---------------------------------------------------------------- Bots
 
 // Lo que suele rendir cada casilla: gastar una por debajo de eso es mal negocio.
-const PAR = { balas: 2, tontos: 5, trenes: 8, cuadras: 11, quinas: 14, senas: 17, escalera: 16, full: 21, poker: 19, grande1: 7, grande2: 2 }
+const PAR = { balas: 2, tontos: 5, tricas: 8, cuadras: 11, quinas: 14, senas: 17, escalera: 16, full: 21, poker: 19, grande: 7 }
 
-/** Todas las formas de voltear: ninguna (solo si se permite), uno o dos dados. */
+/** Todas las formas de voltear: ninguna (solo con la grande hecha), uno o dos dados. */
 const FLIP_SETS = (() => {
   const sets = [[]]
   for (let i = 0; i < 5; i++) sets.push([i])
@@ -214,12 +210,12 @@ function bestBox(dice, card, mano, smart) {
   return best
 }
 
-function bestFinish(dice, card, fiveRolled, smart) {
+function bestFinish(dice, card, smart) {
   let best = null
   for (const flips of FLIP_SETS) {
-    if (!flips.length && !fiveRolled) continue
+    if (!flips.length && !allEqual(dice)) continue
     const d = dice.map((v, i) => (flips.includes(i) ? opposite(v) : v))
-    const b = bestBox(d, card, fiveRolled && !flips.length, smart)
+    const b = bestBox(d, card, false, smart)
     if (!best || b.value > best.value) best = { ...b, flips }
   }
   return best
@@ -228,9 +224,9 @@ function bestFinish(dice, card, fiveRolled, smart) {
 /** Valor esperado de cada forma de guardar dados, por enumeración exacta. */
 function bestKeep(dice, card, smart) {
   const memo = new Map()
-  const finishValue = (d, five) => {
-    const key = [...d].sort().join('') + five
-    if (!memo.has(key)) memo.set(key, bestFinish(d, card, five, smart).value)
+  const finishValue = (d) => {
+    const key = [...d].sort().join('')
+    if (!memo.has(key)) memo.set(key, bestFinish(d, card, smart).value)
     return memo.get(key)
   }
   const seen = new Set()
@@ -242,7 +238,7 @@ function bestKeep(dice, card, smart) {
     seen.add(key)
     const n = 5 - kept.length
     let value = 0
-    for (const { d, p } of ROLLS[n]) value += p * finishValue([...kept, ...d], n === 5)
+    for (const { d, p } of ROLLS[n]) value += p * finishValue([...kept, ...d])
     if (!best || value > best.value) best = { value, keep: dice.map((_, i) => Boolean(mask & (1 << i))) }
   }
   return best
@@ -279,7 +275,7 @@ function botAction(game) {
     }
     return { type: 'score', box: now.box }
   }
-  const plan = bestFinish(game.dice, card, game.mano, smart)
+  const plan = bestFinish(game.dice, card, smart)
   return plan.flips.length ? { type: 'flip', i: plan.flips[0] } : { type: 'score', box: plan.box }
 }
 
@@ -292,7 +288,7 @@ function apply(game, action, randomDie) {
 }
 
 module.exports = {
-  NUMBERS, GAMES, GRANDES, BOXES, MAX_PLAYERS,
+  NUMBERS, GAMES, BOXES, MAX_PLAYERS,
   opposite, boxPoints, newPlayer, newGame, start,
   roll, flip, score, apply, mustFlip, isMano, canScore, botAction,
 }

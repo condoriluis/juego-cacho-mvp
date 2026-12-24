@@ -19,16 +19,16 @@ test('puntos por casilla', () => {
   const p = E.boxPoints
   assert.equal(p([6, 6, 6, 1, 2], 'senas', true), 18)
   assert.equal(p([5, 5, 1, 1, 2], 'quinas', false), 10)
-  for (const s of [[1, 2, 3, 4, 5], [6, 5, 4, 3, 2], [3, 4, 5, 6, 1]]) {
+  for (const s of [[1, 2, 3, 4, 5], [6, 5, 4, 3, 2]]) {
     assert.equal(p(s, 'escalera', true), 25)
     assert.equal(p(s, 'escalera', false), 20)
   }
-  assert.equal(p([1, 2, 4, 5, 6], 'escalera', true), 0)
+  assert.equal(p([3, 4, 5, 6, 1], 'escalera', true), 0)
   assert.equal(p([2, 2, 3, 3, 3], 'full', true), 35)
   assert.equal(p([2, 2, 3, 3, 3], 'full', false), 30)
   assert.equal(p([4, 4, 4, 4, 1], 'poker', true), 45)
   assert.equal(p([4, 4, 4, 4, 1], 'poker', false), 40)
-  assert.equal(p([4, 4, 4, 4, 4], 'grande1', false), 50)
+  assert.equal(p([4, 4, 4, 4, 4], 'grande', false), 50)
 })
 
 test('tras el segundo tiro hay que voltear uno, y máximo dos', () => {
@@ -47,12 +47,17 @@ test('tras el segundo tiro hay que voltear uno, y máximo dos', () => {
   assert.equal(g.turn, 1)
 })
 
-test('relanzar los cinco sigue siendo de mano; voltear lo vuelve de huevo', () => {
-  let g = ok(E.roll(game(), [], seq(1, 1, 3, 4, 6)))
-  g = ok(E.roll(g, [], seq(2, 2, 3, 3, 3)))
-  assert.equal(ok(E.score(g, 'full')).players[0].card.full.pts, 35)
-  const f = ok(E.flip(ok(E.roll(ok(E.roll(game(), [], seq(1, 1, 3, 4, 6))), [], seq(5, 2, 3, 3, 3))), 0))
-  assert.equal(ok(E.score(f, 'full')).players[0].card.full.pts, 30)
+test('relanzar los cinco ya es de huevo: hay que voltear y no es dormida', () => {
+  let g = ok(E.roll(ok(E.roll(game(), [], seq(1, 1, 3, 4, 6))), [], seq(5, 2, 3, 3, 3)))
+  assert.equal(E.score(g, 'full').ok, false)
+  g = ok(E.flip(g, 0))
+  assert.equal(ok(E.score(g, 'full')).players[0].card.full.pts, 30)
+})
+
+test('grande al segundo tiro: se anota sin voltear', () => {
+  const g = ok(E.roll(ok(E.roll(game(), [], seq(1, 1, 3, 4, 6))), [], () => 4))
+  assert.equal(g.status, 'playing')
+  assert.deepEqual(ok(E.score(g, 'grande')).players[0].card.grande, { pts: 50, mano: false })
 })
 
 test('no se puede guardar los cinco ni repetir casilla ni anotar sin lanzar', () => {
@@ -70,9 +75,9 @@ test('dormida gana en el acto, y se puede desactivar', () => {
   let g = ok(E.roll(game(), [], () => 5))
   assert.equal(g.status, 'ended')
   assert.deepEqual(g.result, { winners: ['p0'], reason: 'dormida' })
-  assert.equal(g.players[0].score, 50)
   g = ok(E.roll(game(2, { dormida: false }), [], () => 5))
   assert.equal(g.status, 'playing')
+  assert.equal(ok(E.score(g, 'grande')).players[0].score, 50)
 })
 
 test('grande de huevo no es dormida', () => {
@@ -80,13 +85,13 @@ test('grande de huevo no es dormida', () => {
   g = ok(E.roll(g, [true, true, true, true, false], seq(2)))
   g = ok(E.flip(g, 4))
   assert.equal(g.status, 'playing')
-  assert.equal(ok(E.score(g, 'grande1')).players[0].score, 50)
+  assert.equal(ok(E.score(g, 'grande')).players[0].score, 50)
 })
 
 test('panza de oro gana la partida', () => {
-  const g = game()
+  const g = game(2, { panza: true })
   const mano = { pts: 1, mano: true }
-  g.players[0].card = { escalera: mano, full: mano, grande1: { pts: 50, mano: false } }
+  g.players[0].card = { escalera: mano, full: mano, grande: { pts: 50, mano: false } }
   const r = ok(E.score(ok(E.roll(g, [], seq(2, 2, 2, 2, 1))), 'poker'))
   assert.equal(r.result.reason, 'panza')
 })
@@ -111,7 +116,7 @@ test('bots: siempre terminan con jugadas válidas y el nivel se nota', () => {
         g = ok(E.apply(g, E.botAction(g), rnd))
         assert.ok(++steps < 100)
       }
-      assert.equal(Object.keys(g.players[0].card).length, 11)
+      assert.equal(Object.keys(g.players[0].card).length, 10)
       sum += g.players[0].score
     }
     return Math.round(sum / N)

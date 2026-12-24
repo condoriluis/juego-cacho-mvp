@@ -154,7 +154,7 @@
 .cell.row1 { border-bottom-width: 4px; }
 .cell.row3 { border-top-width: 4px; }
 .cell-in { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 12px; padding: 2px; }
-.cell-name { font-size: 12.5px; font-weight: 600; color: var(--ink-2); line-height: 1.1; }
+.cell-name { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); line-height: 1.1; }
 .cell-val { font-size: 27px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .cell-sub { font-size: 10.5px; font-weight: 600; color: var(--ink-2); line-height: 1; }
 .cell-in.open { cursor: pointer; transition: background .15s, transform .1s; }
@@ -169,6 +169,12 @@
 .cell-in.arm > .cell-name, .cell-in.arm > .cell-val, .cell-in.arm > .cell-sub { color: #fff; opacity: 1; }
 .cell-in.fresh .cell-val { animation: stamp .35s ease-out; }
 @keyframes stamp { 0% { transform: scale(2.1); opacity: 0; } }
+
+.pip { width: 17px; height: 17px; flex: none; }
+.below { display: grid; grid-template-columns: 1fr 34px 1fr; align-items: center; max-width: 330px; margin: 8px auto 0; }
+.below.solo { grid-template-columns: 1fr; max-width: 160px; }
+.below .cell { min-height: 64px; }
+.slash { height: 52px; fill: none; stroke: var(--chalk); stroke-width: 5; stroke-linecap: round; }
 
 /* ---------------------------------------------------------------- Jugadores */
 .players { display: flex; gap: 8px; overflow-x: auto; padding: 3px; scrollbar-width: none; }

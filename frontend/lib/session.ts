@@ -12,10 +12,13 @@ export function getToken() {
   return memoryToken
 }
 
+/** Última sala en la que se estuvo jugando. */
+export const getLastRoom = () => (read(localStorage, 'cacho:seat') || '').split(':')[0]
 export const getSeat = (code: string) => {
   const [c, token] = (read(localStorage, 'cacho:seat') || '').split(':')
   return c === code ? token : undefined
 }
+export const clearSeat = () => write(localStorage, 'cacho:seat', '')
 export const saveSeat = (code: string) => write(localStorage, 'cacho:seat', `${code}:${getToken()}`)
 
 export const getName = () => read(localStorage, 'cacho:name') || ''
@@ -23,6 +26,6 @@ export const saveName = (name: string) => write(localStorage, 'cacho:name', name
 
 export type LocalSave = { game: import('./engine').Game }
 export function getLocalGame(): LocalSave | null {
-  try { return JSON.parse(read(sessionStorage, 'cacho:local') || 'null') } catch { return null }
+  try { return JSON.parse(read(localStorage, 'cacho:partida3') || 'null') } catch { return null }
 }
-export const saveLocalGame = (s: LocalSave) => write(sessionStorage, 'cacho:local', JSON.stringify(s))
+export const saveLocalGame = (s: LocalSave) => write(localStorage, 'cacho:partida3', JSON.stringify(s))

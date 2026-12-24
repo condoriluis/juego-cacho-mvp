@@ -2,11 +2,11 @@
 
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Minus, Plus } from 'lucide-react'
+import { BookOpen, Minus, Plus, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import * as E from '@/lib/engine'
 import { LEVEL_LABEL } from '@/lib/labels'
-import { getName, getToken, saveLocalGame, saveName } from '@/lib/session'
+import { getLastRoom, getLocalGame, getName, getToken, saveLocalGame, saveName } from '@/lib/session'
 import { ask, getSocket, OUTDATED, PROTOCOL } from '@/lib/socket'
 import { unlockAudio } from '@/lib/sound'
 import { cn } from '@/lib/utils'
@@ -25,16 +25,21 @@ export default function Home() {
   const [bots, setBots] = useState(1)
   const [level, setLevel] = useState(2)
   const [names, setNames] = useState(['', ''])
-  const [options, setOptions] = useState({ dormida: true, panza: true })
+  const [options, setOptions] = useState({ dormida: true, panza: false })
   const [code, setCode] = useState('')
   const [creating, setCreating] = useState(false)
+  const [saved, setSaved] = useState<{ local?: E.Game; room?: string }>({})
   const [rules, setRules] = useState(false)
 
   useEffect(() => {
     setName(getName())
     router.prefetch('/local')
-    // Adelanta la conexión (y despierta al servidor); si venía de una sala, la deja.
-    if (getSocket().connected) ask('room:leave')
+    const local = getLocalGame()?.game
+    setSaved({ local: local?.status === 'playing' ? local : undefined, room: getLastRoom() })
+    // Adelanta la conexión y despierta al servidor. Si se llegó con "atrás" desde una sala,
+    // se reconecta para quedar como ausente, sin perder el asiento.
+    const s = getSocket()
+    if (s.connected) s.disconnect().connect()
   }, [router])
 
   const needName = () => {
@@ -86,6 +91,13 @@ export default function Home() {
         </div>
         <h1 className='text-center text-5xl font-black tracking-tight'>Cacho</h1>
         <p className='text-ink-2 mt-1 mb-6 text-center'>El juego de dados boliviano, con vaso y todo</p>
+
+        {(saved.local || saved.room) && (
+          <div className='mb-4 grid gap-2'>
+            {saved.local && <button className='btn' onClick={() => router.push('/local')}><RotateCcw size={18} /> Continuar partida (ronda {saved.local.round} de {saved.local.maxRounds})</button>}
+            {saved.room && <button className='btn' onClick={() => router.push('/room/' + saved.room)}><RotateCcw size={18} /> Volver a la sala {saved.room}</button>}
+          </div>
+        )}
 
         <div className='panel overflow-hidden'>
           <div className='grid grid-cols-3 border-b' role='tablist'>

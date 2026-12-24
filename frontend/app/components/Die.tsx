@@ -33,6 +33,16 @@ const toward = (from: number, target: number, spins = 0) => {
   return from + delta + spins * 360
 }
 
+/** Dibujo plano de un dado, para rotular la taquilla. */
+export function Pip({ value }: { value: number }) {
+  return (
+    <svg viewBox='0 0 100 100' className='pip' aria-hidden>
+      <rect x='3' y='3' width='94' height='94' rx='20' fill='#fffaf0' stroke='#b99b6a' strokeWidth='5' />
+      {PIPS[value].map((p) => { const [x, y] = p.split(' '); return <circle key={p} cx={x} cy={y} r={value === 1 ? 14 : 10} fill={value === 1 ? '#b3261e' : '#221711'} /> })}
+    </svg>
+  )
+}
+
 type Props = {
   index: number; value: number
   /** Cambia en cada tiro en que este dado salió del vaso. */

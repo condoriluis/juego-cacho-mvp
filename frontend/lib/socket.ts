@@ -1,6 +1,6 @@
 import { io, type Socket } from 'socket.io-client'
 
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 export const OUTDATED = 'El servidor de partidas en línea todavía no está actualizado. Mientras tanto puedes jugar contra bots o en este mismo celular.'
 
 let socket: Socket | null = null

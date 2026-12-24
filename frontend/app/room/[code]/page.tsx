@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useOnlineGame } from '@/hooks/useOnlineGame'
-import { getName, saveName } from '@/lib/session'
+import { clearSeat, getName, saveName } from '@/lib/session'
 import { ask } from '@/lib/socket'
 import { GameTable } from '../../components/GameTable'
 import { Lobby } from '../../components/Lobby'
@@ -18,7 +18,7 @@ export default function RoomPage() {
 
   useEffect(() => setName(urlName || getName()), [urlName])
 
-  const exit = () => { ask('room:leave'); router.push('/') }
+  const exit = () => { ask('room:leave'); clearSeat(); router.push('/') }
 
   if (error) {
     return (

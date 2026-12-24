@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as E from '@/lib/engine'
 import { ask, getSocket, OUTDATED, PROTOCOL } from '@/lib/socket'
-import { getSeat, getToken, saveSeat } from '@/lib/session'
+import { clearSeat, getSeat, getToken, saveSeat } from '@/lib/session'
 import { play, playEmoji } from '@/lib/sound'
 
 export type Reaction = { id: string; name: string; playerId: string; playerName: string }
@@ -33,7 +33,11 @@ export function useOnlineGame(code: string, name: string) {
     const join = async () => {
       const res = await ask('room:join', { code, name, playerName: name, token: getToken(), resume: getSeat(code) })
       if (!alive) return
-      if (!res.ok) return s.connected ? setError(res.error || 'No se pudo entrar a la sala') : undefined
+      if (!res.ok) {
+        if (!s.connected) return // se reintenta al reconectar
+        if (getSeat(code)) clearSeat()
+        return setError(res.error || 'No se pudo entrar a la sala')
+      }
       if (res.v !== PROTOCOL) return setError(OUTDATED)
       saveSeat(code)
       setPlayerId(res.playerId)

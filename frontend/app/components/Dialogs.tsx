@@ -29,32 +29,31 @@ export function RulesDialog({ onClose }: { onClose: () => void }) {
         <ol className='list-decimal space-y-2 pl-5'>
           <li>Tienes <b>dos tiros</b> por turno con cinco dados.</li>
           <li>Tras el primer tiro puedes anotar <b>de mano</b>, o guardar los dados que quieras y lanzar el resto.</li>
-          <li>Tras el segundo tiro <b>debes voltear un dado</b> a su cara opuesta (1↔6, 2↔5, 3↔4) y puedes voltear otro más. Esa jugada es <b>de huevo</b>.</li>
-          <li>Si en el segundo tiro devuelves los cinco dados al vaso, sigue siendo de mano y no estás obligado a voltear.</li>
+          <li>Tras el segundo tiro <b>debes voltear un dado</b> a su cara opuesta (1↔6, 2↔5, 3↔4) y puedes voltear otro más. Esa jugada es <b>de huevo</b>. Si ya te salió la grande, no hace falta voltear.</li>
           <li>Cada turno llenas una casilla. Si nada te sirve, tachas una con 0.</li>
         </ol>
         <table className='w-full text-left'>
           <thead><tr className='text-ink-2 border-b text-sm'><th className='py-1 font-semibold'>Jugada</th><th className='font-semibold'>De mano</th><th className='font-semibold'>De huevo</th></tr></thead>
           <tbody>
-            {[['Escalera', 25, 20], ['Full (3 + 2)', 35, 30], ['Póker (4 iguales)', 45, 40], ['Grande (5 iguales)', 'Dormida', 50]].map(([a, b, c]) => (
+            {[['Escalera', 25, 20], ['Full (3 + 2)', 35, 30], ['Póker (4 iguales)', 45, 40], ['Grande (5 iguales)', 'Gana', 50]].map(([a, b, c]) => (
               <tr key={a} className='border-b'><td className='py-1.5'>{a}</td><td className='font-bold'>{b}</td><td className='font-bold'>{c}</td></tr>
             ))}
           </tbody>
         </table>
         <ul className='list-disc space-y-2 pl-5'>
-          <li><b>Balas, tontos, trenes, cuadras, quinas y senas</b> suman los dados de ese número (1 al 6).</li>
-          <li><b>Escaleras:</b> 1-2-3-4-5, 2-3-4-5-6 y 3-4-5-6-1.</li>
-          <li><b>Dormida:</b> cinco iguales de mano ganan la partida en el acto.</li>
-          <li><b>Panza de oro:</b> escalera, full y póker de mano, más una grande, también ganan la partida.</li>
+          <li><b>Balas, tontos, tricas, cuadras, quinas y senas</b> suman los dados de ese número (1 al 6).</li>
+          <li><b>Escaleras:</b> 1-2-3-4-5 y 2-3-4-5-6.</li>
+          <li><b>Dormida:</b> cinco iguales al primer tiro ganan la partida en el acto.</li>
+          <li><b>Panza de oro</b> (opcional): escalera, full y póker de mano, más la grande, ganan la partida.</li>
           <li>Si nadie gana antes, gana quien sume más puntos al llenar las taquillas.</li>
         </ul>
-        <p className='text-ink-2 text-sm'>Las reglas del cacho cambian según la ciudad y la mesa. El anfitrión puede desactivar la dormida y la panza de oro.</p>
+        <p className='text-ink-2 text-sm'>Las reglas del cacho cambian según la ciudad y la mesa. El anfitrión puede activar o desactivar la dormida y la panza de oro.</p>
       </div>
     </Modal>
   )
 }
 
-const REASON = { dormida: '¡Dormida! Grande de mano', panza: '¡Panza de oro!', puntos: 'Mayor puntaje' }
+const REASON = { dormida: '¡Dormida! Cinco iguales al primer tiro', panza: '¡Panza de oro!', puntos: 'Mayor puntaje' }
 const COLORS = ['#c8102e', '#f6b40e', '#1f8a4c', '#c2185b', '#1b4f9c']
 
 export function ResultDialog({ game, onRematch, onExit, onClose }: { game: Game; onRematch?: () => void; onExit: () => void; onClose: () => void }) {

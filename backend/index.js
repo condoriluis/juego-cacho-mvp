@@ -4,7 +4,7 @@ const crypto = require('crypto')
 const { Server } = require('socket.io')
 const E = require('./engine')
 
-const PROTOCOL = 2
+const PROTOCOL = 3
 const REACTIONS = ['risa', 'pensando', 'sorpresa', 'tristeza', 'llanto', 'enojo', 'like', 'aplausos', 'bendicion', 'enojado', 'celebrar', 'dados']
 const BOT_NAMES = ['Condorito', 'Doña Juana', 'Tata Lucho', 'La Imilla', 'El Chapaco', 'Camba Loco']
 
@@ -14,7 +14,7 @@ const DEFAULT_TIMING = {
   botFlip: 900,
   turnGrace: 20000, // espera a un jugador desconectado antes de jugar por él
   lobbyGrace: 15000, // idem antes de sacarlo de la sala de espera
-  emptyRoom: 5 * 60000, // vida de una sala sin nadie conectado
+  emptyRoom: 2 * 3600000, // vida de una sala sin nadie conectado
   reaction: 1500,
 }
 

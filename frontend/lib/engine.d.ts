@@ -1,6 +1,6 @@
 export type Box =
-  | 'balas' | 'tontos' | 'trenes' | 'cuadras' | 'quinas' | 'senas'
-  | 'escalera' | 'full' | 'poker' | 'grande1' | 'grande2'
+  | 'balas' | 'tontos' | 'tricas' | 'cuadras' | 'quinas' | 'senas'
+  | 'escalera' | 'full' | 'poker' | 'grande'
 export type Mark = { pts: number; mano: boolean }
 export type Card = Partial<Record<Box, Mark>>
 export type Player = {
@@ -14,7 +14,7 @@ export type Game = {
   options: Options
   players: Player[]
   turn: number; round: number; maxRounds: number
-  dice: number[]; throws: number; mano: boolean; rolled: boolean[]; flips: number[]
+  dice: number[]; throws: number; rolled: boolean[]; flips: number[]
   rollId: number
   last: { playerId: string; box: Box; pts: number; mano: boolean } | null
   result: { winners: string[]; reason: 'dormida' | 'panza' | 'puntos' } | null
