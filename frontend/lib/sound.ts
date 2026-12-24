@@ -53,6 +53,20 @@ async function playUrl(url: string, volume: number) {
 export const play = (name: keyof typeof FILES) => playUrl(FILES[name], 0.7)
 export const playEmoji = (name: string) => playUrl(`/sounds/emoji/${name}.mp3`, 0.6)
 
+/** Aviso corto: turno propio o últimos segundos del contador. */
+export function beep(freq = 660, seconds = 0.12) {
+  if (isMuted() || !ctx) return
+  const t = ctx.currentTime
+  const osc = ctx.createOscillator()
+  const gain = ctx.createGain()
+  osc.frequency.value = freq
+  gain.gain.setValueAtTime(0.12, t)
+  gain.gain.exponentialRampToValueAtTime(0.001, t + seconds)
+  osc.connect(gain).connect(ctx.destination)
+  osc.start(t)
+  osc.stop(t + seconds)
+}
+
 /** Golpecito de dado dentro del cubilete. */
 export function rattle() {
   if (isMuted() || typeof AudioContext === 'undefined') return

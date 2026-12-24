@@ -26,6 +26,11 @@ El modo contra bots y el de un solo celular corren en el navegador y no usan el 
 
 No existe un reglamento único: cambia según la ciudad y el torneo. Referencias: [Wikipedia](https://es.wikipedia.org/wiki/Cacho_Alalay), [Reglamento de Cacho](https://es.scribd.com/document/516238873/Reglamento-de-Cacho).
 
+### En línea
+
+- Todos ven en vivo el vaso y los dados que guarda quien juega; fuera de turno, el vaso y los dados están bloqueados.
+- Contador por turno de 30, 45 (por defecto) o 60 segundos, o sin límite. Lo controla el servidor; si se agota, el turno se completa solo.
+
 ### Por parejas
 
 - 4 o 6 jugadores, una taquilla por pareja y dos intentos por turno, uno por compañero.

@@ -4,12 +4,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { BookOpen, LogOut, Volume2, VolumeX } from 'lucide-react'
 import { boxPoints, BOXES, canErase, canPass, canScore, firstTry, mustFlip, type Action, type Box, type Game } from '@/lib/engine'
 import { BOX_LABEL } from '@/lib/labels'
-import { isMuted, play, setMuted, vibrate } from '@/lib/sound'
+import { beep, isMuted, play, setMuted, vibrate } from '@/lib/sound'
 import { sidesOf } from '@/lib/sides'
 import { cn } from '@/lib/utils'
 import { EMOJIS, EmojiPicker } from '@/components/ui/emoji-picker'
 import { ThemeSwitch } from '@/components/ui/theme-switch'
-import type { Reaction } from '@/hooks/useOnlineGame'
+import type { Clock, Live, LiveLink, Reaction } from '@/hooks/useOnlineGame'
+import { ClockBar, ClockNumber } from './Clock'
 import { Cup } from './Cup'
 import { Die } from './Die'
 import { ResultDialog, RulesDialog } from './Dialogs'
@@ -26,16 +27,20 @@ type Props = {
   online?: boolean
   act: (a: Action) => void | Promise<void>
   reactions?: Reaction[]
+  live?: Live | null
+  link?: LiveLink
+  clock?: Clock | null
   onReact?: (name: string) => void
   onExit: () => void
   onRematch?: () => void
   onLobby?: () => void
 }
 
-export function GameTable({ game, meId, title, online = true, act, reactions = [], onReact, onExit, onRematch, onLobby }: Props) {
+export function GameTable({ game, meId, title, online = true, act, reactions = [], live, link, clock, onReact, onExit, onRematch, onLobby }: Props) {
   const current = game.players[game.turn]
   const playing = game.status === 'playing'
-  const myTurn = playing && !current.isBot && (meId === null || current.id === meId)
+  const isMine = playing && !current.isBot && (meId === null || current.id === meId)
+  const myTurn = isMine && !clock?.expired
 
   const sides = sidesOf(game)
   const { pairs } = game.options
@@ -81,6 +86,18 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
     return () => clearTimeout(t)
   }, [game.status, game.result?.reason])
 
+  // Quien juega transmite sus dados guardados y el vaso; los demás lo ven al instante.
+  const agitating = shaking || waiting
+  useEffect(() => {
+    if (link && myTurn && online) link.send({ rollId: game.rollId, keep, shaking: agitating })
+  }, [link, myTurn, online, game.rollId, keep, agitating])
+  const seen = !myTurn && playing && live?.playerId === current.id && live.rollId === game.rollId ? live : null
+  const shownKeep = seen ? seen.keep : keep
+  const remote = Boolean(seen?.shaking)
+
+  // Aviso de turno propio en partidas en línea.
+  useEffect(() => { if (link && myTurn) { beep(); vibrate([40, 60, 40]) } }, [link, myTurn])
+
   const canThrow = myTurn && online && !busy && !waiting && game.throws < 2 && !(game.throws === 1 && keep.every(Boolean))
 
   const throwDice = useCallback(async () => {
@@ -116,18 +133,25 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
     if (card) strip.current!.scrollTo({ left: card.offsetLeft - 60, behavior: 'smooth' })
   }, [game.turn, pairs])
 
-  const inCup = (i: number) => (playing && game.throws === 0) || ((shaking || waiting) && !keep[i])
+  const inCup = (i: number) => (playing && game.throws === 0) || ((agitating || remote) && !shownKeep[i])
   const flipsLeft = 2 - game.flips.length
   const dieUsable = (i: number) => myTurn && !busy && !waiting && (game.throws === 1 || (game.throws === 2 && (flipsLeft > 0 || game.flips.includes(i))))
   // Se conserva el id del último tiro en que salió cada dado para que solo esos giren.
   const throwIds = useRef<number[]>([0, 0, 0, 0, 0].map(() => game.rollId))
   if (throwIds.current.every((id) => id !== game.rollId)) throwIds.current = throwIds.current.map((id, i) => (game.rolled[i] ? game.rollId : id))
 
-  const kept = keep.filter(Boolean).length
+  const kept = shownKeep.filter(Boolean).length
   const scorable = BOXES.some((b) => !current.card[b] && boxPoints(game.dice, b, false) > 0)
   let guide: string
   if (!playing) guide = 'Partida terminada'
-  else if (!myTurn) guide = !current.connected ? `${current.name} no tiene conexión, esperando…` : `Juega ${current.name}`
+  else if (!myTurn) {
+    if (clock?.expired) guide = isMine ? 'Se acabó tu tiempo: juega el automático' : `Se acabó el tiempo de ${current.name}`
+    else if (remote) guide = `${current.name} agita el vaso`
+    else if (!current.connected) guide = `${current.name} no tiene conexión, esperando…`
+    else if (busy) guide = `${current.name} lanzó`
+    else if (kept) guide = `${current.name} guarda ${kept} ${kept === 1 ? 'dado' : 'dados'}`
+    else guide = game.throws === 0 ? `Turno de ${current.name}` : `${current.name} piensa su jugada`
+  }
   else if (waiting || shaking) guide = 'Agitando…'
   else if (busy) guide = '…'
   else if (game.throws === 0) guide = meId === null ? `${current.name}, agita y suelta el vaso` : 'Tu turno: agita y suelta el vaso'
@@ -150,6 +174,9 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
   const mine = sideOf(meId ?? current.id) ?? sides[0]
   const shown = (viewId && sideOf(viewId)) || mine
   const boardActive = myTurn && !busy && !waiting && !shaking && shown.team === current.team
+
+  const status = game.throws === 0 ? news : playing ? `${pairs ? `Intento ${firstTry(game) ? 1 : 2} de 2 · ` : ''}Tiro ${game.throws} de 2` : ''
+  const running = playing && clock && !clock.expired ? clock : null
 
   const detail = (side: (typeof sides)[number]) => {
     if (pairs) return `Partidos: ${game.series!.wins[side.team]}`
@@ -194,11 +221,12 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
           ))}
         </div>
 
-        <section className='felt' aria-label='Mesa'>
+        <section className={cn('felt', playing && !myTurn && 'watching')} aria-label='Mesa'>
+          {running && <ClockBar clock={running} alert={myTurn} />}
           <div className='w-full text-center'>
             <p className={cn('truncate font-bold min-[900px]:text-xl', myTurn && 'text-[#ffe39a]')} aria-live='polite'>{guide}</p>
             <p className='min-h-5 text-sm opacity-80'>
-              {game.throws === 0 ? news : playing ? `${pairs ? `Intento ${firstTry(game) ? 1 : 2} de 2 · ` : ''}Tiro ${game.throws} de 2` : ''}
+              {running && <ClockNumber clock={running} />}{running && status ? ' · ' : ''}{status}
             </p>
           </div>
 
@@ -206,9 +234,9 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
             {game.dice.map((v, i) => {
               const flipped = game.flips.includes(i)
               return (
-                <Die key={i} index={i} value={v} throwId={throwIds.current[i]} inCup={inCup(i)} kept={keep[i]} flipped={flipped}
+                <Die key={i} index={i} value={v} throwId={throwIds.current[i]} inCup={inCup(i)} kept={shownKeep[i]} flipped={flipped}
                   disabled={!dieUsable(i)} onPress={pressDie}
-                  tag={keep[i] ? 'Guardado' : flipped ? 'Volteado' : undefined}
+                  tag={shownKeep[i] ? 'Guardado' : flipped ? 'Volteado' : undefined}
                   label={`Dado ${i + 1}: ${v}. ${game.throws === 2 ? 'Voltear' : 'Guardar'}`} />
               )
             })}
@@ -218,7 +246,8 @@ export function GameTable({ game, meId, title, online = true, act, reactions = [
             <button className='btn absolute top-1/2 left-1/2 z-10 -translate-x-1/2' onClick={() => setShowResult(true)}>Ver resultado</button>
           )}
 
-          <Cup enabled={canThrow} waiting={waiting} rollId={game.rollId} onShake={setShaking} onThrow={throwDice} />
+          <Cup enabled={canThrow} waiting={waiting} rollId={game.rollId} onShake={setShaking} onThrow={throwDice}
+            remote={remote} link={link} locked={playing && !myTurn ? (isMine ? 'Tiempo agotado' : 'Espera tu turno') : undefined} />
 
           <div className='pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1'>
             {reactions.map((r) => (

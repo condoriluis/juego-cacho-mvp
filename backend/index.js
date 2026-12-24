@@ -12,12 +12,17 @@ const DEFAULT_TIMING = {
   botStart: 900, // antes de su primer tiro
   botThink: 1500, // tras un tiro, para que se vean los dados
   botFlip: 900,
+  botShake: 550, // agita el vaso a la vista de todos antes de soltar
+  second: 1000, // unidad del contador de turno
+  clockSlack: 700, // margen por la red: lo jugado en el último segundo cuenta
   restoreGrace: 3 * 60000, // idem tras restaurar la sala, para dar tiempo a que vuelvan todos
   turnGrace: 20000, // espera a un jugador desconectado antes de jugar por él
   lobbyGrace: 15000, // idem antes de sacarlo de la sala de espera
   emptyRoom: 2 * 3600000, // vida de una sala sin nadie conectado
   reaction: 1500,
 }
+const CLOCKS = [0, 30, 45, 60] // segundos por turno; 0 es sin límite
+const LIVE_PER_SECOND = 60
 const BACKUP_AGE = 7 * 24 * 3600000
 
 const randomDie = () => crypto.randomInt(1, 7)
@@ -43,10 +48,30 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
   const sign = ({ code, hostId, game }, { seats, seq, at }) =>
     crypto.createHmac('sha256', secret).update(JSON.stringify([code, hostId, game, seats, seq, at])).digest('base64url')
 
+  /**
+   * Contador del turno actual, o null si no corre (bot, sin límite, ausente). Se envía el
+   * tiempo restante y no una hora: los relojes de los celulares no coinciden.
+   */
+  function clockOf(room) {
+    const { game } = room
+    if (game.status !== 'playing') {
+      room.turnKey = null
+      return null
+    }
+    const key = `${game.turn}:${game.round}`
+    if (room.turnKey !== key) Object.assign(room, { turnKey: key, deadline: null, expired: false })
+    const total = (game.options.clock || 0) * T.second
+    const player = game.players[game.turn]
+    const seat = room.seats.get(player.id)
+    if (!total || player.isBot || !seat || seat.absent || seat.left || seat.autopilot) return null
+    room.deadline ??= Date.now() + total
+    return { total, left: Math.max(0, room.deadline - Date.now()), expired: room.expired }
+  }
+
   function publicState(room) {
     const state = { v: PROTOCOL, code: room.code, hostId: room.hostId, game: room.game }
     const backup = { seats: [...room.seats].map(([id, s]) => [id, s.token, s.left]), seq: room.seq, at: Date.now() }
-    return { ...state, backup: { ...backup, seal: sign(state, backup) } }
+    return { ...state, clock: clockOf(room), backup: { ...backup, seal: sign(state, backup) } }
   }
   const broadcast = (room) => {
     room.seq++
@@ -130,21 +155,52 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
     const { game } = room
     if (game.status !== 'playing') return
     const p = game.players[game.turn]
-    if (!p.isBot && p.connected) return
+    const clock = clockOf(room)
+    if (!p.isBot && p.connected && !clock) return
     let delay = game.throws === 0 ? T.botStart : game.flips.length ? T.botFlip : T.botThink
     const seat = room.seats.get(p.id)
-    if (seat && !seat.left && !seat.autopilot) delay = seat.absent ? T.restoreGrace : T.turnGrace
+    if (seat && !seat.left && !seat.autopilot && !room.expired) {
+      const grace = p.connected ? Infinity : seat.absent ? T.restoreGrace : T.turnGrace
+      delay = Math.min(grace, clock ? clock.left + T.clockSlack : Infinity)
+    }
     room.turnTimer = setTimeout(() => {
-      if (seat) seat.autopilot = true
+      if (p.isBot) return autoPlay(room)
+      if (p.connected) room.expired = true
+      else seat.autopilot = true
+      autoPlay(room)
+    }, delay)
+  }
+
+  function autoPlay(room) {
+    const { game } = room
+    const run = (step) => {
       try {
-        const r = E.apply(room.game, E.botAction(room.game), randomDie)
-        if (r.ok) commit(room, r.game)
-        else console.error('Jugada automática rechazada', room.code, r.error)
+        step()
       } catch (err) {
         // Un fallo en una sala no debe tumbar a las demás.
         console.error('Jugada automática', room.code, err)
       }
-    }, delay)
+    }
+    run(() => {
+      const action = E.botAction(game)
+      const finish = () => run(() => {
+        const r = E.apply(room.game, action, randomDie)
+        if (r.ok) commit(room, r.game)
+        else console.error('Jugada automática rechazada', room.code, r.error)
+      })
+      if (action.type !== 'roll') return finish()
+      emitLive(room, { keep: game.throws ? action.keep : [], shaking: true })
+      room.turnTimer = setTimeout(finish, T.botShake)
+    })
+  }
+
+  /** Lo que hace el jugador en turno antes de confirmar: dados guardados y vaso en la mano. */
+  function emitLive(room, { keep, shaking }, from = io) {
+    const { game } = room
+    from.to(room.code).emit('player:live', {
+      playerId: game.players[game.turn].id, rollId: game.rollId,
+      keep: Array.from({ length: 5 }, (_, i) => Boolean(keep?.[i])), shaking: Boolean(shaking),
+    })
   }
 
   function commit(room, game) {
@@ -194,6 +250,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
       if (left) remove()
       else seat.lobbyTimer = setTimeout(remove, T.lobbyGrace)
     } else ensureHost(room)
+    if (room.game.status === 'playing' && room.game.players[room.game.turn].id === playerId) emitLive(room, { keep: [], shaking: false })
 
     io.to(code).emit('room:event', { type: left ? 'left' : 'offline', name })
     checkEmpty(room)
@@ -229,7 +286,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
       token = cleanToken(token)
       if (!token) return 'Actualiza la página para continuar'
       if (socket.data.code) detach(socket, true)
-      const room = { code: makeCode(), hostId: null, ownerId: null, game: E.newGame(), seq: 0, seats: new Map() }
+      const room = { code: makeCode(), hostId: null, ownerId: null, game: E.newGame([], { clock: 45 }), seq: 0, seats: new Map() }
       rooms.set(room.code, room)
       room.hostId = room.ownerId = addHuman(room, socket, cleanName(name), token)
       attach(room, socket, room.hostId)
@@ -270,7 +327,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
       reply({ ok: true })
     })
 
-    on('room:options', ({ dormida, alalay, pairs }, reply) => {
+    on('room:options', ({ dormida, alalay, pairs, clock }, reply) => {
       const room = myRoom()
       const error = hostInLobby(room)
       if (error) return error
@@ -278,6 +335,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
       if (typeof dormida === 'boolean') options.dormida = dormida
       if (typeof alalay === 'boolean') options.alalay = alalay
       if (typeof pairs === 'boolean') options.pairs = pairs
+      if (CLOCKS.includes(clock)) options.clock = clock
       room.game = { ...room.game, options }
       broadcast(room)
       reply({ ok: true })
@@ -355,10 +413,32 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {}, se
       const { game } = room
       if (game.status !== 'playing') return 'La partida no está en curso'
       if (game.players[game.turn].id !== socket.data.playerId) return 'No es tu turno'
-      const r = E.apply(game, action, randomDie)
+      if (room.expired) return 'Se acabó tu tiempo'
+      const r = E.apply(room.game, action, randomDie)
       if (!r.ok) return r.error
       commit(room, r.game)
       reply({ ok: true })
+    })
+
+    /** Sala donde este jugador tiene el turno, con un tope de mensajes por segundo. */
+    const liveRoom = () => {
+      const second = Math.floor(Date.now() / 1000)
+      if (socket.data.liveSecond !== second) Object.assign(socket.data, { liveSecond: second, liveCount: 0 })
+      const room = myRoom()
+      if (++socket.data.liveCount > LIVE_PER_SECOND || room?.game.status !== 'playing' || room.expired) return
+      return room.game.players[room.game.turn].id === socket.data.playerId ? room : undefined
+    }
+
+    on('player:live', (live) => {
+      const room = liveRoom()
+      if (room && live.rollId === room.game.rollId) emitLive(room, live, socket)
+    })
+
+    // Posición del vaso: si un mensaje se pierde o se atrasa, vale el siguiente.
+    on('player:move', ({ x, y }) => {
+      const room = Number.isFinite(x) && Number.isFinite(y) && liveRoom()
+      const clamp = (v, m) => Math.round(Math.max(-m, Math.min(m, v)))
+      if (room) socket.volatile.to(room.code).emit('player:move', { x: clamp(x, 90), y: clamp(y, 45) })
     })
 
     on('player:reaction', ({ name }, reply) => {

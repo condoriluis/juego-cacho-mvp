@@ -14,7 +14,7 @@ export default function RoomPage() {
   const router = useRouter()
   const [name, setName] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
-  const { room, playerId, online, error, reactions, act, send } = useOnlineGame(code, name ?? '')
+  const { room, playerId, online, error, reactions, live, link, act, send } = useOnlineGame(code, name ?? '')
 
   useEffect(() => setName(urlName || getName()), [urlName])
 
@@ -51,7 +51,7 @@ export default function RoomPage() {
     return <Lobby code={code} game={room.game} hostId={room.hostId} meId={playerId} online={online} send={send} onExit={exit} />
   }
   return (
-    <GameTable game={room.game} meId={playerId} title={`Sala ${code}`} online={online} act={act} reactions={reactions}
+    <GameTable game={room.game} meId={playerId} title={`Sala ${code}`} online={online} act={act} reactions={reactions} live={live} link={link} clock={room.clock}
       onReact={(r) => send('player:reaction', { name: r })} onExit={exit}
       onRematch={room.hostId === playerId ? () => send('game:start') : undefined}
       onLobby={room.hostId === playerId ? () => send('room:lobby') : undefined} />

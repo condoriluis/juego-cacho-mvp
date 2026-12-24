@@ -126,11 +126,26 @@
 /* ---------------------------------------------------------------- Cubilete */
 .cup { position: relative; width: 122px; height: 128px; touch-action: none; border-radius: 20px; }
 .cup:disabled { filter: brightness(.82); }
+.cup.locked { cursor: not-allowed; filter: none; }
+.cup.locked .cup-drag svg { filter: grayscale(.85) brightness(.7); opacity: .5; }
+.cup.remote { filter: none; }
+.cup.remote .cup-drag { transition: transform 70ms linear; }
+.cup-lock {
+  position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 5px;
+  padding: 4px 11px; border-radius: 99px; background: #0b211be6; border: 1px solid #ffffff2e; color: #f3ead9; font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.felt.watching .die { cursor: not-allowed; }
+.felt.watching .face { filter: brightness(.86) saturate(.7); }
+.clock-bar { position: absolute; inset: 0 0 auto; height: 5px; background: #0005; }
+.clock-bar i { display: block; height: 100%; background: #f4b73b; transform-origin: 0 0; transition: transform .25s linear; }
+.clock-bar.hurry i { background: #ff6b52; }
+.clock-num { font-weight: 800; font-variant-numeric: tabular-nums; color: #ffe39a; }
+.clock-num.hurry { color: #ff9a85; }
 .cup-drag { will-change: transform; }
-.cup svg { display: block; width: 122px; height: 128px; filter: drop-shadow(0 7px 6px #0007); transform-origin: 50% 80%; }
-.cup.ready svg { animation: cup-ready 1.8s ease-in-out infinite; }
-.cup.shaking svg { animation: cup-shake .16s linear infinite; }
-.cup.pour svg { animation: cup-pour .5s ease-out; }
+.cup-drag svg { display: block; width: 122px; height: 128px; filter: drop-shadow(0 7px 6px #0007); transform-origin: 50% 80%; }
+.cup.ready .cup-drag svg { animation: cup-ready 1.8s ease-in-out infinite; }
+.cup.shaking .cup-drag svg { animation: cup-shake .16s linear infinite; }
+.cup.pour .cup-drag svg { animation: cup-pour .5s ease-out; }
 @keyframes cup-ready { 50% { transform: translateY(-5px) rotate(-2deg); } }
 @keyframes cup-shake {
   0% { transform: translate(-5px, 0) rotate(-11deg); }
@@ -140,7 +155,7 @@
   100% { transform: translate(-5px, 0) rotate(-11deg); }
 }
 @keyframes cup-pour { 35% { transform: translateY(-26px) rotate(-118deg); } 100% { transform: none; } }
-@media (min-width: 900px) { .cup, .cup svg { width: 158px; height: 166px; } }
+@media (min-width: 900px) { .cup, .cup-drag svg { width: 158px; height: 166px; } }
 
 /* ---------------------------------------------------------------- Taquilla */
 .taquilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -9,7 +9,7 @@ export type Player = {
   team?: number
   card: Card; score: number; connected: boolean
 }
-export type Options = { dormida: boolean; alalay: boolean; pairs: boolean }
+export type Options = { dormida: boolean; alalay: boolean; pairs: boolean; /** Segundos por turno en línea; 0 es sin límite. */ clock?: number }
 export type Game = {
   v: number
   status: 'lobby' | 'playing' | 'ended'

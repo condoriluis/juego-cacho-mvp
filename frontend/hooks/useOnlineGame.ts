@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as E from '@/lib/engine'
 import { ask, getSocket, OUTDATED, PROTOCOL } from '@/lib/socket'
@@ -6,13 +6,26 @@ import { clearSeat, getRoomCopy, getSeat, getToken, saveRoom, saveSeat } from '@
 import { play, playEmoji } from '@/lib/sound'
 
 export type Reaction = { id: string; name: string; playerId: string; playerName: string }
-type RoomState = { v: number; code: string; hostId: string; game: E.Game; backup?: object }
+/** Lo que hace el jugador en turno antes de confirmar su jugada. */
+export type Live = { playerId: string; rollId: number; keep: boolean[]; shaking: boolean }
+export type Clock = { total: number; left: number; expired: boolean; /** Según performance.now() de este equipo. */ deadline: number }
+type Move = (x: number, y: number) => void
+/** Canal para ver en vivo al jugador en turno. La posición del vaso no pasa por React. */
+export type LiveLink = {
+  send: (live: Omit<Live, 'playerId'>) => void
+  move: Move
+  track: (cb: Move) => () => void
+}
+type RoomState = { v: number; code: string; hostId: string; game: E.Game; clock?: Clock | null; backup?: object }
+
+const MOVE_MS = 33
 
 export function useOnlineGame(code: string, name: string) {
   const [room, setRoom] = useState<RoomState | null>(null)
   const [playerId, setPlayerId] = useState('')
   const [online, setOnline] = useState(true)
   const [error, setError] = useState('')
+  const [live, setLive] = useState<Live | null>(null)
   const [reactions, setReactions] = useState<Reaction[]>([])
 
   // Las jugadas propias se pintan al instante; mientras haya alguna sin confirmar
@@ -27,8 +40,9 @@ export function useOnlineGame(code: string, name: string) {
 
     const receive = (st: RoomState) => {
       if (st.code !== code) return
-      server.current = st
       if (st.backup) saveRoom(st)
+      if (st.clock) st = { ...st, clock: { ...st.clock, deadline: performance.now() + st.clock.left } }
+      server.current = st
       if (pending.current === 0) setRoom(st)
     }
     const join = async () => {
@@ -65,6 +79,7 @@ export function useOnlineGame(code: string, name: string) {
     s.on('room:state', receive)
     s.on('room:event', onEvent)
     s.on('player:reaction', onReaction)
+    s.on('player:live', setLive)
     if (s.connected) join()
     return () => {
       alive = false
@@ -74,6 +89,7 @@ export function useOnlineGame(code: string, name: string) {
       s.off('room:state', receive)
       s.off('room:event', onEvent)
       s.off('player:reaction', onReaction)
+      s.off('player:live', setLive)
     }
   }, [code, name])
 
@@ -98,5 +114,24 @@ export function useOnlineGame(code: string, name: string) {
     if (pending.current === 0 && server.current) setRoom(server.current)
   }, [send])
 
-  return { room, playerId, online, error, reactions, act, send }
+  const link = useMemo<LiveLink>(() => {
+    const s = getSocket()
+    let last = 0
+    return {
+      send: (state) => { if (s.connected) s.emit('player:live', state) },
+      move: (x, y) => {
+        const now = performance.now()
+        if (!s.connected || now - last < MOVE_MS) return
+        last = now
+        s.volatile.emit('player:move', { x, y })
+      },
+      track: (cb) => {
+        const on = (m: { x: number; y: number }) => cb(m.x, m.y)
+        s.on('player:move', on)
+        return () => { s.off('player:move', on) }
+      },
+    }
+  }, [])
+
+  return { room, playerId, online, error, reactions, live, link, act, send }
 }

@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
+import type { LiveLink } from '@/hooks/useOnlineGame'
+import { Lock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { rattle, unlockAudio, vibrate } from '@/lib/sound'
 
@@ -11,16 +13,21 @@ type Props = {
   rollId: number
   onShake: (shaking: boolean) => void
   onThrow: () => void
+  /** Otro jugador lo está agitando ahora mismo. */
+  remote?: boolean
+  /** Motivo por el que está bloqueado, visible sobre el vaso. */
+  locked?: string
+  link?: LiveLink
 }
 
 /** Cubilete de cuero: se mantiene presionado (o se arrastra) para agitar y se suelta para lanzar. */
-export function Cup({ enabled, waiting, rollId, onShake, onThrow }: Props) {
+export function Cup({ enabled, waiting, rollId, onShake, onThrow, remote = false, locked, link }: Props) {
   const [held, setHeld] = useState(false)
   const [pour, setPour] = useState(false)
   const drag = useRef<HTMLSpanElement>(null)
   const stop = useRef<(() => void) | null>(null)
   const lastRoll = useRef(rollId)
-  const shaking = held || waiting
+  const shaking = held || waiting || remote
 
   useEffect(() => {
     if (!shaking) return
@@ -39,6 +46,22 @@ export function Cup({ enabled, waiting, rollId, onShake, onThrow }: Props) {
 
   useEffect(() => () => stop.current?.(), [])
 
+  // Se bloqueó con el vaso en la mano (se acabó el tiempo o se cortó la conexión).
+  useEffect(() => {
+    if (enabled || !stop.current) return
+    stop.current()
+    setHeld(false)
+    onShake(false)
+  }, [enabled, onShake])
+
+  // El vaso sigue la mano del otro jugador.
+  useEffect(() => {
+    if (!remote || !link) return
+    const el = drag.current!
+    const off = link.track((x, y) => { el.style.transform = `translate(${x}px, ${y}px)` })
+    return () => { off(); el.style.transform = '' }
+  }, [remote, link])
+
   const down = (e: React.PointerEvent) => {
     if (!enabled || e.button !== 0 || stop.current) return
     unlockAudio()
@@ -50,7 +73,11 @@ export function Cup({ enabled, waiting, rollId, onShake, onThrow }: Props) {
     onShake(true)
     const clamp = (v: number, m: number) => Math.max(-m, Math.min(m, v))
     const move = (ev: PointerEvent) => {
-      if (ev.pointerId === id && drag.current) drag.current.style.transform = `translate(${clamp(ev.clientX - x0, 90)}px, ${clamp(ev.clientY - y0, 45)}px)`
+      if (ev.pointerId !== id || !drag.current) return
+      const x = clamp(ev.clientX - x0, 90)
+      const y = clamp(ev.clientY - y0, 45)
+      drag.current.style.transform = `translate(${x}px, ${y}px)`
+      link?.move(x, y)
     }
     const cleanup = () => {
       removeEventListener('pointermove', move)
@@ -74,8 +101,8 @@ export function Cup({ enabled, waiting, rollId, onShake, onThrow }: Props) {
   }
 
   return (
-    <button type='button' disabled={!enabled && !waiting} aria-label='Lanzar los dados'
-      className={cn('cup', enabled && !shaking && !pour && 'ready', shaking && 'shaking', pour && 'pour')}
+    <button type='button' disabled={!enabled && !waiting} aria-label={locked ? `Vaso bloqueado. ${locked}` : 'Lanzar los dados'}
+      className={cn('cup', enabled && !shaking && !pour && 'ready', shaking && 'shaking', pour && 'pour', remote && 'remote', locked && !shaking && !pour && 'locked')}
       onPointerDown={down} onContextMenu={(e) => e.preventDefault()}
       // Teclado y lectores de pantalla (el puntero ya lanzó al soltar)
       onClick={(e) => { if (e.detail === 0 && enabled) { unlockAudio(); onThrow() } }}>
@@ -98,6 +125,7 @@ export function Cup({ enabled, waiting, rollId, onShake, onThrow }: Props) {
           <ellipse cx='61' cy='20' rx='50' ry='13' fill='none' stroke='#c98749' strokeWidth='4' />
         </svg>
       </span>
+      {locked && !shaking && !pour && <span className='cup-lock'><Lock size={13} aria-hidden /> {locked}</span>}
     </button>
   )
 }

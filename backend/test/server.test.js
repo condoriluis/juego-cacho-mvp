@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { io } = require('socket.io-client')
 const { createGameServer } = require('../index')
 
-const fast = { botStart: 1, botThink: 1, botFlip: 1, turnGrace: 60, lobbyGrace: 60, emptyRoom: 80, reaction: 200 }
+const fast = { botStart: 1, botThink: 1, botFlip: 1, botShake: 1, turnGrace: 60, lobbyGrace: 60, emptyRoom: 80, reaction: 200 }
 const tok = (c) => c.repeat(20)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -195,4 +195,63 @@ test('tras restaurar se espera a los ausentes y el anfitrión original recupera 
   await sleep(80)
   assert.equal(b2.state.game.throws, 0) // nadie jugó por Ana
   assert.equal((await a2.ask('room:join', { code, token: tok('a') })).hostId, playerId)
+})
+
+async function duel(t, timing, options = {}) {
+  const { client, srv } = await setup(t, { timing: { ...fast, ...timing } })
+  const a = client(), b = client(), seen = []
+  const { code, playerId } = await a.ask('room:create', { name: 'Ana', token: tok('a') })
+  const j = await b.ask('room:join', { code, name: 'Beto', token: tok('b') })
+  await a.ask('room:options', { dormida: false, ...options })
+  for (const [who, s] of [['a', a], ['b', b]]) for (const ev of ['player:live', 'player:move']) s.on(ev, (m) => seen.push([who, ev, m]))
+  await a.ask('game:start', {})
+  return { a, b, seen, code, srv, aId: playerId, bId: j.playerId }
+}
+
+test('en vivo: el rival ve el vaso y los dados guardados; fuera de turno no se transmite', async (t) => {
+  const { a, b, seen, aId } = await duel(t, {})
+  const { rollId } = a.state.game
+  b.emit('player:live', { rollId, keep: [], shaking: true })
+  b.emit('player:move', { x: 1, y: 1 })
+  a.emit('player:live', { rollId: rollId + 9, keep: [], shaking: true })
+  a.emit('player:move', { x: 'NaN', y: null })
+  a.emit('player:live', { rollId, keep: [1, 0, 'x'], shaking: true })
+  await sleep(20)
+  a.emit('player:move', { x: 500, y: -500 })
+  await sleep(60)
+  assert.deepEqual(seen, [
+    ['b', 'player:live', { playerId: aId, rollId, keep: [true, false, true, false, false], shaking: true }],
+    ['b', 'player:move', { x: 90, y: -45 }],
+  ])
+  for (let i = 0; i < 300; i++) a.emit('player:move', { x: i % 9, y: 0 })
+  await sleep(60)
+  assert.ok(seen.length < 130, 'tope de mensajes: ' + seen.length)
+})
+
+test('contador: al agotarse juega el automático y el turno pasa', async (t) => {
+  const { a, b, seen, bId } = await duel(t, { second: 5, clockSlack: 20, botThink: 60 }, { clock: 30 })
+  assert.equal(a.state.clock.total, 150)
+  const { left } = a.state.clock
+  await sleep(40)
+  assert.equal((await a.ask('game:action', { type: 'roll', keep: [] })).ok, true)
+  assert.ok(a.state.clock.left < left - 25) // el tiro no reinicia el tiempo
+  await a.until((s) => s.clock?.expired)
+  assert.equal((await a.ask('game:action', { type: 'roll', keep: [] })).error, 'Se acabó tu tiempo')
+  const st = await b.until((s) => s.game.players[s.game.turn].id === bId)
+  assert.equal(Object.keys(st.game.players[0].card).length, 1)
+  assert.equal(st.clock.expired, false)
+  assert.ok(st.clock.left > 130)
+  assert.ok(seen.some(([, ev, m]) => ev === 'player:live' && m.shaking))
+})
+
+test('contador: sin límite no corre, y no se aceptan valores raros', async (t) => {
+  const { a } = await duel(t, { second: 1, clockSlack: 1 }, { clock: 0 })
+  assert.equal(a.state.clock, null)
+  await sleep(80)
+  assert.equal(a.state.game.throws, 0)
+  const c = await setup(t)
+  const h = c.client()
+  await h.ask('room:create', { name: 'x', token: tok('h') })
+  await h.ask('room:options', { clock: 1 })
+  assert.equal(h.state.game.options.clock, 45)
 })

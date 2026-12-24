@@ -75,6 +75,14 @@ export function Lobby({ code, game, hostId, meId, online, send, onExit }: Props)
           <h2 className='mb-2 font-bold'>Modalidad</h2>
           <PairsSwitch pairs={options.pairs} disabled={!host} onChange={(pairs) => send('room:options', { pairs })} />
           {options.pairs && <p className='text-ink-2 mt-2 text-sm'>Juegan juntos los que están en la misma pareja.{host ? ' Usa las flechas para cambiarlos.' : ''}</p>}
+          <h2 className='mt-4 mb-2 font-bold'>Tiempo por turno</h2>
+          <div className='grid grid-cols-4 gap-2' role='group' aria-label='Tiempo por turno'>
+            {[30, 45, 60, 0].map((clock) => (
+              <button key={clock} type='button' aria-pressed={(options.clock ?? 0) === clock} disabled={!host} onClick={() => send('room:options', { clock })}
+                className={cn('btn !px-1 text-sm', (options.clock ?? 0) === clock && '!bg-ink !text-paper')}>{clock ? `${clock} s` : 'Sin límite'}</button>
+            ))}
+          </div>
+          <p className='text-ink-2 mt-2 text-sm'>Si se acaba el tiempo, el juego termina ese turno por el jugador.</p>
           <h2 className='mt-4 font-bold'>Reglas de la mesa</h2>
           <RuleOptions options={options} disabled={!host} onChange={(o) => send('room:options', o)} />
         </section>
