@@ -12,28 +12,70 @@ const DEFAULT_TIMING = {
   botStart: 900, // antes de su primer tiro
   botThink: 1500, // tras un tiro, para que se vean los dados
   botFlip: 900,
+  restoreGrace: 3 * 60000, // idem tras restaurar la sala, para dar tiempo a que vuelvan todos
   turnGrace: 20000, // espera a un jugador desconectado antes de jugar por él
   lobbyGrace: 15000, // idem antes de sacarlo de la sala de espera
   emptyRoom: 2 * 3600000, // vida de una sala sin nadie conectado
   reaction: 1500,
 }
+const BACKUP_AGE = 7 * 24 * 3600000
 
 const randomDie = () => crypto.randomInt(1, 7)
 const cleanName = (n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().slice(0, 20) : '') || 'Jugador'
+const hash = (text) => crypto.createHash('sha256').update(String(text)).digest('base64url')
 const cleanToken = (t) => (typeof t === 'string' && t.length >= 16 && t.length <= 64 ? t : null)
 
-function createGameServer({ origins = ['http://localhost:3000'], timing = {} } = {}) {
+function createGameServer({ origins = ['http://localhost:3000'], timing = {}, secret = crypto.randomBytes(32), durable = false } = {}) {
   const T = { ...DEFAULT_TIMING, ...timing }
   const app = express()
   const server = http.createServer(app)
   const io = new Server(server, { cors: { origin: origins, methods: ['GET', 'POST'], credentials: true } })
 
-  // code -> { code, hostId, game, seats: Map(playerId -> {token, socketId, left}), turnTimer, emptyTimer }
+  // code -> { code, hostId, ownerId, game, seq, seats: Map(playerId -> {token (hash), socketId, left}), turnTimer, emptyTimer }
   const rooms = new Map()
 
-  // El token identifica al jugador y es secreto: nunca sale en el estado público.
-  const publicState = (room) => ({ v: PROTOCOL, code: room.code, hostId: room.hostId, game: room.game })
-  const broadcast = (room) => io.to(room.code).emit('room:state', publicState(room))
+  /**
+   * Las salas viven en memoria. Cada navegador guarda el último estado junto con `backup`:
+   * los asientos (solo el hash de cada token, que es secreto) y una firma del conjunto.
+   * Si el servidor se reinicia, quien vuelve lo presenta y la sala se restaura; sin la
+   * firma correcta no se acepta, así que nadie puede editar su copia.
+   */
+  const sign = ({ code, hostId, game }, { seats, seq, at }) =>
+    crypto.createHmac('sha256', secret).update(JSON.stringify([code, hostId, game, seats, seq, at])).digest('base64url')
+
+  function publicState(room) {
+    const state = { v: PROTOCOL, code: room.code, hostId: room.hostId, game: room.game }
+    const backup = { seats: [...room.seats].map(([id, s]) => [id, s.token, s.left]), seq: room.seq, at: Date.now() }
+    return { ...state, backup: { ...backup, seal: sign(state, backup) } }
+  }
+  const broadcast = (room) => {
+    room.seq++
+    io.to(room.code).emit('room:state', publicState(room))
+  }
+
+  function validBackup(saved, code) {
+    const b = saved && saved.backup
+    if (!b || saved.code !== code || saved.game?.v !== E.newGame().v || typeof b.seal !== 'string') return false
+    const expected = Buffer.from(sign(saved, b))
+    const given = Buffer.from(b.seal)
+    return expected.length === given.length && crypto.timingSafeEqual(expected, given) && Date.now() - b.at < BACKUP_AGE
+  }
+
+  /** Recrea la sala desde la copia de un jugador, o la actualiza si la suya es más nueva y aún no se jugó. */
+  function restore(saved, code, owns) {
+    const room = rooms.get(code)
+    if (room && (!room.restored || !validBackup(saved, code) || saved.backup.seq <= room.restored)) return room
+    if (!room && (!validBackup(saved, code) || !saved.backup.seats.some(([, token]) => owns(token)))) return
+    const { game, hostId, backup } = saved
+    const online = (id) => Boolean(room?.game.players.find((p) => p.id === id)?.connected)
+    const next = room || { code, hostId, ownerId: hostId }
+    const before = room?.seats
+    next.game = { ...game, players: game.players.map((p) => ({ ...p, connected: p.isBot || online(p.id) })) }
+    next.seats = new Map(backup.seats.map(([id, token, left]) => [id, (online(id) && before.get(id)) || { token, left, socketId: null, absent: true }]))
+    next.seq = next.restored = backup.seq
+    rooms.set(code, next)
+    return next
+  }
 
   const patchPlayer = (room, id, patch) => {
     room.game = { ...room.game, players: room.game.players.map((p) => (p.id === id ? { ...p, ...patch } : p)) }
@@ -56,7 +98,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
 
   function addHuman(room, socket, name, token) {
     const id = crypto.randomBytes(6).toString('hex')
-    room.seats.set(id, { token, socketId: socket.id, left: false })
+    room.seats.set(id, { token: hash(token), socketId: socket.id, left: false })
     room.game = { ...room.game, players: [...room.game.players, E.newPlayer({ id, name: uniqueName(room, name) })] }
     return id
   }
@@ -70,6 +112,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
   function ensureHost(room) {
     const active = (p) => p && !p.isBot && p.connected
     const { players } = room.game
+    if (active(players.find((p) => p.id === room.ownerId))) return void (room.hostId = room.ownerId)
     if (active(players.find((p) => p.id === room.hostId))) return
     const next = players.find(active)
     if (next) room.hostId = next.id
@@ -90,7 +133,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
     if (!p.isBot && p.connected) return
     let delay = game.throws === 0 ? T.botStart : game.flips.length ? T.botFlip : T.botThink
     const seat = room.seats.get(p.id)
-    if (seat && !seat.left && !seat.autopilot) delay = T.turnGrace
+    if (seat && !seat.left && !seat.autopilot) delay = seat.absent ? T.restoreGrace : T.turnGrace
     room.turnTimer = setTimeout(() => {
       if (seat) seat.autopilot = true
       const r = E.apply(room.game, E.botAction(room.game), randomDie)
@@ -99,6 +142,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
   }
 
   function commit(room, game) {
+    room.restored = 0
     room.game = game
     broadcast(room)
     schedule(room)
@@ -114,7 +158,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
   function attach(room, socket, id) {
     const seat = room.seats.get(id)
     clearTimeout(seat.lobbyTimer)
-    Object.assign(seat, { socketId: socket.id, left: false, autopilot: false })
+    Object.assign(seat, { socketId: socket.id, left: false, autopilot: false, absent: false })
     socket.data = { code: room.code, playerId: id }
     socket.join(room.code)
     patchPlayer(room, id, { connected: true })
@@ -179,27 +223,30 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
       token = cleanToken(token)
       if (!token) return 'Actualiza la página para continuar'
       if (socket.data.code) detach(socket, true)
-      const room = { code: makeCode(), hostId: null, game: E.newGame(), seats: new Map() }
+      const room = { code: makeCode(), hostId: null, ownerId: null, game: E.newGame(), seq: 0, seats: new Map() }
       rooms.set(room.code, room)
-      room.hostId = addHuman(room, socket, cleanName(name), token)
+      room.hostId = room.ownerId = addHuman(room, socket, cleanName(name), token)
       attach(room, socket, room.hostId)
       reply({ ok: true, playerId: room.hostId, ...publicState(room) })
     })
 
-    on('room:join', ({ code, name, token, resume }, reply) => {
+    on('room:join', ({ code, name, token, resume, saved }, reply) => {
       token = cleanToken(token)
       if (!token) return 'Actualiza la página para continuar'
-      const room = rooms.get(String(code || '').trim().toUpperCase())
+      code = String(code || '').trim().toUpperCase()
+      const mine = hash(token)
+      const previous = hash(resume)
+      const room = restore(saved, code, (t) => t === mine || t === previous)
       if (!room) return 'Sala no encontrada'
 
       // Mismo navegador (token) o vuelve tras cerrar la pestaña (resume, solo si está libre).
       const seats = [...room.seats]
       const online = (id) => room.game.players.find((p) => p.id === id)?.connected
-      const found = seats.find(([, s]) => s.token === token) || seats.find(([id, s]) => s.token === resume && !online(id))
+      const found = seats.find(([, s]) => s.token === mine) || seats.find(([id, s]) => s.token === previous && !online(id))
       let id = found && found[0]
       if (socket.data.code && (socket.data.code !== room.code || socket.data.playerId !== id)) detach(socket, true)
       if (id) {
-        room.seats.get(id).token = token
+        room.seats.get(id).token = mine
       } else {
         if (room.game.status !== 'lobby') return 'La partida ya comenzó'
         if (room.game.players.length >= E.MAX_PLAYERS) return `Sala llena (máximo ${E.MAX_PLAYERS} jugadores)`
@@ -325,7 +372,7 @@ function createGameServer({ origins = ['http://localhost:3000'], timing = {} } =
   })
 
   app.get('/', (req, res) => res.send('Cacho socket server running'))
-  app.get('/health', (req, res) => res.json({ ok: true, v: PROTOCOL, rooms: rooms.size }))
+  app.get('/health', (req, res) => res.json({ ok: true, v: PROTOCOL, rooms: rooms.size, durable }))
 
   return { app, server, io, rooms }
 }
@@ -335,5 +382,10 @@ module.exports = { createGameServer }
 if (require.main === module) {
   const origins = (process.env.FRONTEND_URL || 'http://localhost:3000').split(',').map((s) => s.trim().replace(/\/$/, ''))
   const PORT = process.env.PORT || 5000
-  createGameServer({ origins }).server.listen(PORT, () => console.log('Server listening on', PORT))
+  // La clave debe ser la misma tras reiniciar para reconocer las copias de los jugadores.
+  // En Render basta el identificador del servicio; ROOM_SECRET permite fijar una propia.
+  const stable = process.env.ROOM_SECRET || process.env.RENDER_SERVICE_ID
+  const secret = stable && crypto.createHash('sha256').update('cacho:' + stable).digest()
+  if (!secret) console.warn('Sin ROOM_SECRET: las partidas no se podrán restaurar si el servidor se reinicia')
+  createGameServer({ origins, ...(secret && { secret, durable: true }) }).server.listen(PORT, () => console.log('Server listening on', PORT))
 }

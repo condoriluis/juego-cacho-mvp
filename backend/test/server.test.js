@@ -7,8 +7,8 @@ const fast = { botStart: 1, botThink: 1, botFlip: 1, turnGrace: 60, lobbyGrace: 
 const tok = (c) => c.repeat(20)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function setup(t) {
-  const srv = createGameServer({ timing: fast })
+async function setup(t, options) {
+  const srv = createGameServer({ timing: fast, ...options })
   await new Promise((r) => srv.server.listen(0, r))
   const url = 'http://localhost:' + srv.server.address().port
   const clients = []
@@ -137,4 +137,62 @@ test('parejas en línea: orden, cantidad y vuelta a la sala de espera', async (t
   await Promise.all([drive(a, playerId), drive(b, j.playerId)])
   assert.equal((await a.ask('room:lobby', {})).ok, true)
   await b.until((s) => s.game.status === 'lobby')
+})
+
+test('reinicio del servidor: la partida vuelve desde la copia de un jugador', async (t) => {
+  const secret = 'clave-fija'
+  const one = await setup(t, { secret })
+  const a = one.client(), b = one.client()
+  const { code, playerId } = await a.ask('room:create', { name: 'Ana', token: tok('a') })
+  const j = await b.ask('room:join', { code, name: 'Beto', token: tok('b') })
+  await a.ask('room:options', { dormida: false })
+  await a.ask('game:start', {})
+  await a.ask('game:action', { type: 'roll', keep: [] })
+  const older = a.state
+  const box = require('../engine').NUMBERS[a.state.game.dice[0] - 1]
+  await a.ask('game:action', { type: 'score', box })
+  const newer = await b.until((s) => s.game.turn === 1)
+  assert.ok(!JSON.stringify(newer).includes(tok('a')))
+  a.close(); b.close()
+
+  const two = await setup(t, { secret, timing: { ...fast, turnGrace: 1, restoreGrace: 5000 } })
+  const join = (c, token, saved, extra) => c.ask('room:join', { code, name: 'x', token, saved, ...extra })
+  // Copias alteradas, de otra clave o en manos de un extraño: no sirven.
+  const forged = structuredClone(newer); forged.game.players[0].score = 999
+  assert.equal((await join(two.client(), tok('a'), forged)).ok, false)
+  assert.equal((await join(two.client(), tok('x'), newer)).ok, false)
+  for (const junk of [null, 5, {}, { code, backup: {} }, { code, game: newer.game, backup: { seal: 'x' } }]) assert.equal((await join(two.client(), tok('a'), junk)).ok, false)
+  assert.equal((await join((await setup(t, { secret: 'otra' })).client(), tok('a'), newer)).ok, false)
+  assert.equal(two.srv.rooms.size, 0)
+
+  // Ana vuelve con una copia atrasada; Beto trae la más nueva y esa manda.
+  const a2 = two.client(), b2 = two.client()
+  assert.equal((await join(a2, tok('a'), older)).playerId, playerId)
+  const back = await join(b2, tok('b'), newer)
+  assert.equal(back.playerId, j.playerId)
+  assert.equal(back.game.turn, 1)
+  assert.ok(back.game.players[0].card[box])
+  assert.ok(back.game.players.every((p) => p.connected))
+  assert.equal(back.hostId, playerId)
+  assert.equal((await b2.ask('game:action', { type: 'roll', keep: [] })).ok, true)
+  // Con la partida ya en marcha, una copia no la hace retroceder ni avanzar.
+  const again = await join(a2, tok('a'), newer)
+  assert.equal(again.game.throws, 1)
+})
+
+test('tras restaurar se espera a los ausentes y el anfitrión original recupera su lugar', async (t) => {
+  const secret = 's'
+  const one = await setup(t, { secret })
+  const a = one.client(), b = one.client()
+  const { code, playerId } = await a.ask('room:create', { name: 'Ana', token: tok('a') })
+  await b.ask('room:join', { code, name: 'Beto', token: tok('b') })
+  await a.ask('game:start', {})
+  const saved = await b.until((s) => s.game.status === 'playing')
+  a.close(); b.close()
+  const two = await setup(t, { secret, timing: { ...fast, turnGrace: 1, restoreGrace: 5000 } })
+  const b2 = two.client(), a2 = two.client()
+  await b2.ask('room:join', { code, token: tok('n'), resume: tok('b'), saved })
+  await sleep(80)
+  assert.equal(b2.state.game.throws, 0) // nadie jugó por Ana
+  assert.equal((await a2.ask('room:join', { code, token: tok('a') })).hostId, playerId)
 })

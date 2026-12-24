@@ -18,7 +18,16 @@ export const getSeat = (code: string) => {
   const [c, token] = (read(localStorage, 'cacho:seat') || '').split(':')
   return c === code ? token : undefined
 }
-export const clearSeat = () => write(localStorage, 'cacho:seat', '')
+export const clearSeat = () => { write(localStorage, 'cacho:seat', ''); write(localStorage, 'cacho:sala', '') }
+
+/** Copia firmada de la partida en línea: con ella la sala vuelve si el servidor se reinicia. */
+export const saveRoom = (state: object) => write(localStorage, 'cacho:sala', JSON.stringify(state))
+export function getRoomCopy(code: string): object | undefined {
+  try {
+    const s = JSON.parse(read(localStorage, 'cacho:sala') || 'null')
+    return s?.code === code ? s : undefined
+  } catch { return undefined }
+}
 export const saveSeat = (code: string) => write(localStorage, 'cacho:seat', `${code}:${getToken()}`)
 
 export const getName = () => read(localStorage, 'cacho:name') || ''

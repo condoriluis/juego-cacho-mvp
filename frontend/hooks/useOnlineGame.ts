@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import * as E from '@/lib/engine'
 import { ask, getSocket, OUTDATED, PROTOCOL } from '@/lib/socket'
-import { clearSeat, getSeat, getToken, saveSeat } from '@/lib/session'
+import { clearSeat, getRoomCopy, getSeat, getToken, saveRoom, saveSeat } from '@/lib/session'
 import { play, playEmoji } from '@/lib/sound'
 
 export type Reaction = { id: string; name: string; playerId: string; playerName: string }
-type RoomState = { v: number; code: string; hostId: string; game: E.Game }
+type RoomState = { v: number; code: string; hostId: string; game: E.Game; backup?: object }
 
 export function useOnlineGame(code: string, name: string) {
   const [room, setRoom] = useState<RoomState | null>(null)
@@ -28,10 +28,11 @@ export function useOnlineGame(code: string, name: string) {
     const receive = (st: RoomState) => {
       if (st.code !== code) return
       server.current = st
+      if (st.backup) saveRoom(st)
       if (pending.current === 0) setRoom(st)
     }
     const join = async () => {
-      const res = await ask('room:join', { code, name, playerName: name, token: getToken(), resume: getSeat(code) })
+      const res = await ask('room:join', { code, name, playerName: name, token: getToken(), resume: getSeat(code), saved: getRoomCopy(code) })
       if (!alive) return
       if (!res.ok) {
         if (!s.connected) return // se reintenta al reconectar
@@ -43,7 +44,8 @@ export function useOnlineGame(code: string, name: string) {
       setPlayerId(res.playerId)
       setOnline(true)
       pending.current = 0
-      receive(res as unknown as RoomState)
+      const { ok: _ok, playerId: _id, ...state } = res
+      receive(state as unknown as RoomState)
     }
     const onEvent = (e: { type: string; name: string }) => {
       if (e.type === 'joined') { play('join'); toast(`${e.name} entró a la sala`) }

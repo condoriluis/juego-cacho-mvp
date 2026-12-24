@@ -50,6 +50,7 @@ Abre http://localhost:3000.
 |---|---|---|
 | `NEXT_PUBLIC_WS_URL` | frontend | URL del backend (por defecto `http://localhost:5000`) |
 | `FRONTEND_URL` | backend | Orígenes permitidos, separados por comas |
+| `ROOM_SECRET` | backend | Clave para restaurar partidas tras un reinicio (opcional en Render) |
 | `PORT` | backend | Puerto (por defecto 5000) |
 
 ## Motor y tests
@@ -64,4 +65,4 @@ cd backend && npm run sync-engine && npm test
 
 Frontend y backend comparten la versión del protocolo: publica primero el backend y luego el frontend. Con un backend antiguo, el modo en línea avisa que falta actualizarlo y los demás modos siguen funcionando.
 
-Las salas se guardan en memoria: reiniciar el backend termina las partidas en curso.
+Las salas viven en la memoria del backend, sin base de datos. Cada navegador guarda una copia de su partida firmada por el servidor; si este se reinicia, la sala se restaura cuando vuelve un jugador (hasta 7 días después). La firma necesita una clave estable: en Render se usa `RENDER_SERVICE_ID` automáticamente y en otros servidores hay que definir `ROOM_SECRET`.
